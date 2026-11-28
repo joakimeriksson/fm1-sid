@@ -67,8 +67,11 @@ order lists, instruments, tables and the song's name, edited with the FM-1's kno
 keys C4-D#5 type hex 0-F) while the song plays. Songs are saved in 16 flash slots and show up in
 the player's list. How to use it is in the [user guide](#user-guide-fm-1-sid).
 
-> **On real FM-1s**: FM-1 SID plays as an fm1-dock module (release 0.3.1): .sid tunes, RSID tunes, GoatTracker songs,
-> the editor and its saves, and tunes sent from the browser. The first build, a firmware of its own on Felucca's
+> **On real FM-1s**: FM-1 SID plays as an fm1-dock module (release 0.4): .sid tunes, RSID tunes, GoatTracker songs,
+> the editor and its saves, and tunes sent from the browser. New in 0.4: a new song comes with 14 ready-made sounds, and
+> any of them loads into any instrument; copy and paste with SEQ held; the keys play along with the tune playing; the
+> pitch and mod wheels and CC 70-73 in the synth; the SMK-37's own buttons and outer keys
+> ([On an SMK-37](#on-an-smk-37)); and the song slots from the web page ("On my FM-1"). The first build, a firmware of its own on Felucca's
 > platform, did not play on the first real FM-1 it was tried on (2026-10-24); that is why it runs on fm1-dock,
 > which owns USB, the installers and the rescue.
 
@@ -213,7 +216,8 @@ FM-1** on the [FM-1 SID page](https://joakimeriksson.github.io/fm1-emu/fm1-sid/)
 
 ### The SID synth
 
-**HOME** switches between the player and the synth. The 27 keys play 12 SID instruments.
+**HOME** (a short press) switches between the player and the synth; held 1.5 s on fm1-dock it is fm1-dock's list of
+synths, and FM-1 SID stays as it was. The 27 keys play 12 SID instruments.
 **PRESETS** / **SELECT**: the instrument; **OCT−** / **OCT+**: the octave; **KNOB1-4**:
 cutoff, resonance, attack, release. **SEQ** opens the step sequencer: three tracks of 16 steps,
 **PLAY** runs it, **REC** records (running: onto the nearest step; stopped: at the cursor,
@@ -225,8 +229,8 @@ instrument's own) and CC 123 stops every note.
 
 ### On an SMK-37
 
-FM-1 SID runs on the M-Vave SMK-37 too, as an fm1-dock module (fm1-dock's page adds it; it needs 268 KiB in one
-of the SMK-37's two module areas). Its controls are the FM-1's under fm1-dock's names
+FM-1 SID runs on the M-Vave SMK-37 too, as an fm1-dock module (fm1-dock's page adds it; it needs about 215 KiB in
+one of the SMK-37's two module areas). Its controls are the FM-1's under fm1-dock's names
 ([SMK37.md](https://github.com/joakimeriksson/fm1-dock/blob/main/SMK37.md)):
 
 | FM-1 SID says | SMK-37 | | FM-1 SID says | SMK-37 |
@@ -243,8 +247,9 @@ And the SMK-37's own buttons, which the FM-1 has not:
 | **<** / **>** | previous / next tune | previous / next track | previous / next channel (on TABLES the table) |
 | **KNOB BANK** / **FADER BANK** | | the sequencer's cursor (off its page: the instrument) back / on | a step back / on: on PATTERNS by the step (KNOB4), nothing written |
 
-The outer keys (C3-E3, G#5-C6) follow FM-1 SID's octave, in the synth and in the editor (with an fm1-dock that
-takes a module's octave); the wheels and the four faders are the synth's (above). A module with no tunes of its
+The outer keys (C3-E3, G#5-C6) follow FM-1 SID's octave, in the player's play-along, the synth and the editor (with
+an fm1-dock that takes a module's octave); the wheels and the four faders play the synth's sound, in the synth and
+in the player's play-along (above). A module with no tunes of its
 own lists only the saved songs once there is one (its own tune again when the last one goes).
 
 ### The GoatTracker editor
@@ -837,15 +842,18 @@ chip drawn on the LCD.
 - `firmware/build.sh` makes `build/fw/sidplayer.bin` (242 KB of the 568 KB app slot: players, the editor,
   reSID with its wave tables in flash, the own model, a font and the own tune; 426 KB RAM of
   432 KB with the effects' 78 KB),
-  `sidplayer_xip.bin` for `fm1-emu --bin`, and copies the image without a pack to
-  `web/sidplayer.bin` (committed, since CI has no JieLi toolchain).
+  `sidplayer_xip.bin` for `fm1-emu --bin` and `sidplayer_base.bin` (the image without a pack).
+- The web page's firmware is FM-1 SID on fm1-dock, from `dock/build_solo.sh`: `web/sidplayer.bin` is its
+  `build/solo/fm1sid-base.bin` (no tunes: the page adds its pack) and `web/sidplayer.fwsc` its `build/solo/fm1-sid.fwsc`
+  (with GoatTracker 2's example songs), both copied there by hand and committed (the page's build has no JieLi
+  toolchain).
 - The main loop sleeps (`idle`) until the next interrupt. On the FM-1 that saves power; in
   the emulator it lets idle skipping jump ahead, which made the web build 6x faster.
 - Measured in `fm1-emu`: the audio interrupt takes ~9.5 % of the 240 MHz core with reSID, and
   its output matches host reSID fed the same stream (correlation 0.984). It needs PR #31's
   emulator fixes; on master the CPU halts.
 
-- `tools/fwsc.py` packs it as an FM-1 update package, `web/sidplayer.fwsc`: Felucca's update
+- `tools/fwsc.py` packs it as an FM-1 update package, `build/fw/sidplayer.fwsc`: Felucca's update
   loader (built here) and `tools/fm1pkg_make.py`, with three Apache-2.0 files of JieLi's AC79
   SDK (`tools/fetch_ext.sh` fetches them into `ext/ac79sdk` and checks Felucca's hashes; the
   page ships `web/LICENSES/Apache-2.0.txt`). The app is the image with a pack of its own tune that starts it in the synth mode (silent
@@ -873,8 +881,9 @@ chip drawn on the LCD.
 
 ```sh
 tools/fetch_ext.sh                            # engines, m6502.h, Felucca
-firmware/build.sh                             # build/fw/sidplayer*.bin, web/sidplayer.bin
-tools/fwsc.py                                 # web/sidplayer.fwsc, the update package
+firmware/build.sh                             # build/fw/sidplayer*.bin
+tools/fwsc.py                                 # build/fw/sidplayer.fwsc, the update package
+dock/build_solo.sh                            # build/solo: FM-1 SID on fm1-dock (the page's, the release's)
 tools/fwsc.py my.fwsc A.sid B.sid:3 C.sng     # the update package with your tunes and songs
 DOCK_BOOT=1 firmware/build.sh && tools/sidpack.py my_boot.bin --boot A.sid B.sid:3   # for fm1-dock
 tools/sidpack.py build/fw/my_xip.bin --xip --first 1 A.sid B.sid:3   # a firmware with tunes
@@ -986,9 +995,10 @@ firmware/main.c, fx.c,    the FM-1 SID player: 6502 + reSID 0.16 / own model, LC
   resid_glue.cc, app.ld,  effects (GPL-3.0-only, on Felucca's HAL); tunes from a pack after the image
   gen_assets.py, build.sh
 tools/sidpack.py          a firmware image with a tune pack
-tools/fwsc.py             the firmware as an FM-1 update package (web/sidplayer.fwsc)
+tools/fwsc.py             the firmware as an FM-1 update package (build/fw/sidplayer.fwsc)
 tools/housetune.py        the firmware's own tune, Pocket Sync (PSID)
-web/                      the player page (GitHub Pages): panel, playlist, HVSC search, files
+web/                      the player page (GitHub Pages): panel, playlist, HVSC search, files, the song
+                          slots on a real FM-1 or SMK-37 (docklink.js, songs.js: sid-tracker's own)
 tools/picks.py            web/tunes.json: the picks with HVSC lengths and measured tags
 tools/webpage.sh          the page with the emulator's wasm in build/pages, for a local look
 ```

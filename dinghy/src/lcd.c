@@ -94,11 +94,9 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
     lcd_data(px, w * h * 2u);
 }
 
-/* ST7789V init: reset, then 16-bit colour, scan direction and IPS inversion;
- * voltage and gamma stay at the defaults. Format: cmd, n, n data bytes;
- * cmd 0x00 = wait (data byte: ~ms). */
-/* (M-Vave's own table for the FM-1, m-vave/fm1_open app/board/lcd.inc, GPLv3: the voltages and both gamma curves
- * too. Newer FM-1s, late 2026, have another panel that washes out with the controller's defaults.) */
+/* ST7789V init: reset, M-Vave's own voltages and both gamma curves (m-vave/fm1_open app/board/lcd.inc, GPLv3:
+ * newer FM-1s, late 2026, have another panel that washes out with the controller's defaults), then 16-bit colour,
+ * scan direction and IPS inversion. Format: cmd, n, n data bytes; cmd 0x00 = wait (data byte: ~ms). */
 static const uint8_t LCD_SEQ[] = {
     0x01, 0,                     /* SWRESET */
     0x00, 1, 150,

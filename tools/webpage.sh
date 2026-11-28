@@ -7,7 +7,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 FM1="$(cd "${1:-..}" && pwd)"
-[ -f web/sidplayer.bin ] || firmware/build.sh
+[ -f web/sidplayer.bin ] || { echo "web/sidplayer.bin: dock/build_solo.sh, then cp build/solo/fm1sid-base.bin web/sidplayer.bin" >&2; exit 1; }
 "$FM1/web/build.sh" "$PWD/build/fm1-web" >/dev/null
 rm -rf build/pages
 mkdir -p build/pages

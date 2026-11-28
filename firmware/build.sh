@@ -88,7 +88,4 @@ open(f"{o}/sidplayer_xip.bin", "wb").write(b"\0" * 0x120 + img)
 ram = nm["_bss_end"] - 0x01C08000
 print(f"{o}/sidplayer.bin: {len(img)} bytes of the {slot} slot at {base:#010x}; RAM {ram} of 442368 bytes")
 PY
-[ "$O" = build/fw ] || exit 0
-# the web page (web/) boots the firmware without a pack and serves the own tune as a file
-cp "$O/sidplayer_base.bin" web/sidplayer.bin
-cp "$O/house.sid" web/house.sid
+# (the web page's firmware is FM-1 SID on fm1-dock, dock/build_solo.sh's: this one stays in build/fw)

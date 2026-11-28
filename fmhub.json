@@ -1,5 +1,5 @@
 {
-  "what": "C64 music on the FM-1: a 6510 runs each tune's own code and reSID plays it, PSID and RSID. A GoatTracker 2 editor on the FM-1 itself with ten GT2 example songs, a SID synth with a sequencer and effects, and any .sid sent from the browser plays at once.",
+  "what": "C64 music on the FM-1 and SMK-37: a 6510 runs each tune's own code and reSID plays it, PSID and RSID. A GoatTracker 2 editor on the device itself, with 14 ready-made sounds and copy and paste, ten GT2 example songs, a SID synth with a sequencer, effects, pitch and mod wheels, and keys that play along with any tune. Any .sid sent from the browser plays at once, and songs go to and from the device's slots from the web page.",
   "kinds": [
     "tracker"
   ],
