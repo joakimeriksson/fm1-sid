@@ -159,6 +159,13 @@
   .row .a { grid-area: a; color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .m { grid-area: m; display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: wrap; max-width: 260px; }
   .row .len { font-family: var(--mono); font-size: 12px; color: var(--dim); min-width: 3.4em; text-align: right; }
+  .slot { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line2); }
+  .slot .n { font-family: var(--mono); font-size: 12px; color: var(--faint); text-align: center; }
+  .slot .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .slot .t small { color: var(--dim); font-weight: 400; font-family: var(--mono); margin-left: 8px; }
+  .slot.empty .t { color: var(--faint); font-weight: 400; }
+  .slot .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .slot .btn { height: 30px; font-size: 12.5px; padding: 0 10px; }
   .row.on { background: linear-gradient(90deg, rgba(120,105,196,.22), rgba(120,105,196,.06)); }
   .row.on .t { color: var(--c64-hi); }
   .row.failed { opacity: .45; }
@@ -362,6 +369,7 @@
         <button role="tab" id="tab-hvsc" aria-controls="pane-hvsc" aria-selected="false" tabindex="-1" type="button">All of HVSC<small id="count">61,157</small></button>
         <button role="tab" id="tab-synth" aria-controls="pane-synth" aria-selected="false" tabindex="-1" type="button">Instruments</button>
         <button role="tab" id="tab-files" aria-controls="pane-files" aria-selected="false" tabindex="-1" type="button">Your files</button>
+        <button role="tab" id="tab-device" aria-controls="pane-device" aria-selected="false" tabindex="-1" type="button">On my FM-1</button>
       </div>
       <div id="pane-list" role="tabpanel" aria-labelledby="tab-list">
         <ol class="list" id="playlist"></ol>
@@ -401,6 +409,17 @@
         <p class="hint">They join the playlist and stay in this tab: nothing is uploaded. A .sng plays by
           GoatTracker’s own playroutine, from the file itself, as GoatTracker plays it at its default settings
           (1x speed); its subtunes are its songs.</p>
+      </div>
+      <div id="pane-device" role="tabpanel" aria-labelledby="tab-device" hidden>
+        <div class="searchbar">
+          <button class="btn" id="dev-connect" type="button">Connect my FM-1</button>
+          <span class="hint" id="dev-state">FM-1 or SMK-37 with FM-1 SID, over USB: Chrome or Edge</span>
+        </div>
+        <p class="hint">FM-1 SID’s 16 song slots: the GoatTracker songs saved in its editor, or from here. A song
+          saved here stays on the FM-1: FM-1 SID lists it after its tunes, and <b>SEQ</b> there opens it in its editor.
+          <b>Save</b> takes the GoatTracker song playing on this page (a .sng: the playlist’s, or one of yours).
+          Saving restarts FM-1 SID on the FM-1: leave its editor first.</p>
+        <ol class="list" id="slots"></ol>
       </div>
     </section>
   </section>
