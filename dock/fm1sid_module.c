@@ -9,13 +9,13 @@
 
 static void render(int32_t *out, uint32_t n) { app_audio(out, n); }
 
-/* the MIDI note the key F3 plays now: the synth's octave, or the editor's (firmware/tracker.c tk_gt2note:
- * GoatTracker's note + 12 is MIDI's); 0 in the player, whose keys play nothing */
+/* the MIDI note the key F3 plays now: the synth's octave (the player's synth too), or the editor's
+ * (firmware/tracker.c tk_gt2note: GoatTracker's note + 12 is MIDI's) */
 static int32_t key0_note(void)
 {
     if (trk)
         return 53 + 12 * ((int32_t)tk_oct - 4);
-    return mode ? 53 + 12 * octave : 0;
+    return 53 + 12 * octave;
 }
 
 static void draw_step(uint32_t full)        /* the host's main loop, often: the app's loop body once */
@@ -42,7 +42,7 @@ static void ui(uint32_t ev, int32_t arg)
 {
     uint32_t k = HB_EV_ID(ev);
     if (HB_EV_KIND(ev) == HB_EV_KEY_DOWN && k < 27u) {
-        int32_t n = (key0_note() ? key0_note() : 53) + (int32_t)k;
+        int32_t n = key0_note() + (int32_t)k;
         key_out[k] = (uint8_t)(n < 0 ? 0 : n > 127 ? 127 : n);
         H->midi_send(0x90u, key_out[k], arg > 0 ? (uint32_t)arg : 100u);
     } else if (HB_EV_KIND(ev) == HB_EV_KEY_UP && k < 27u) {

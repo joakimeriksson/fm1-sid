@@ -144,6 +144,7 @@ note, envelope, pulse width), the filter and an oscilloscope.
 | **PRESETS** or **SELECT** (turn), **OCT−** / **OCT+** | previous / next tune |
 | **ALGORITHM** (turn) | the tune's subtune (a SID or GoatTracker song with several: "Song 2/11") |
 | **PLAY** | pause / play |
+| the keys, MIDI notes | play along: a second SID of their own (fm1-sid's model) over the tune, with the SID synth's instrument, knobs and octave (pick them in the synth: HOME); the pitch and mod wheels and CC 70-73 too |
 | **EDIT** | the SID engine: reSID 0.16 (default) or fm1-sid's own model |
 | **FX** | the effects page (below); **FX** again goes back |
 | **HOME** | the SID synth (and back); held 5 s: USB mode (for installers) |
