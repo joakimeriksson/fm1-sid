@@ -4,8 +4,9 @@
  * instrument, the four tables, the song (its texts, and the flash slots it is saved in:
  * firmware/store.c).
  *
- * SEQ in the player opens it on the GoatTracker song playing (a .sid: a new song); HOME leaves
- * (twice with changes not saved). On every page: SEQ the next page, REC edit on / off (off, the
+ * SEQ in the player opens it on the GoatTracker song playing (a .sid: a new song, with the kit of
+ * ready-made sounds in its instruments: player/gt2edit.c gt2_new_kit); HOME leaves (twice with
+ * changes not saved). On every page: SEQ (a tap) the next page, REC edit on / off (off, the
  * keys only play), PLAY play / stop, OCT- / OCT+ the octave, SAVE save, KNOB1 the instrument,
  * LFO mute the channel, FX the effects, EDIT the engine. Turning: PRESETS moves up / down,
  * SELECT left / right (on the emulator's keyboard the arrows), ALGORITHM changes the value at
@@ -23,11 +24,19 @@
  *     to the rows after it follow, as GoatTracker does), GLO clears it.
  *   SONG: name, author, released; the 16 slots: SAVE saves into the slot at the cursor, GLO
  *     loads it, ARP deletes it (each twice where it would lose something); SCL a new song.
+ * SEQ held is a shift: PRESETS moves 16 at a time; on PATTERNS GLO copies the cursor's pattern,
+ * ARP pastes it over the cursor's, SCL makes a copy of it in an unused pattern and shows it; on
+ * ORDERS SCL makes a copy of the pattern at the cursor and puts it in the list after it; on
+ * INSTRUMENT GLO copies the instrument, ARP pastes it. KNOB2 on INSTRUMENT picks a ready-made
+ * sound, SCL (REC on) loads it into the instrument.
  * MIDI notes over USB play and write as the keys do (trk_midi).
  * SPDX-License-Identifier: GPL-3.0-only */
 
 #define TK_POOL (psid_mem + GT2_SIZE_MAX)
-#define TK_POOL_SIZE (sizeof psid_mem - GT2_SIZE_MAX)
+#define TK_POOL_SIZE (sizeof psid_mem - GT2_SIZE_MAX - GT2_MAX_ROWS * 4)
+/* a copied pattern: after the pool, at psid_mem's end (no RAM of its own; a song loaded from
+ * flash passes through there, so a load forgets it: tk_open) */
+#define TK_CLIP (psid_mem + sizeof psid_mem - GT2_MAX_ROWS * 4)
 #define TK_SENT 0x7fffffffu
 #define TK_LH 12                           /* a line */
 #define TK_Y0 30                           /* the first content line */
@@ -44,6 +53,12 @@ static uint8_t tk_ifield, tk_ichar, tk_ihex;   /* instrument: field, the name's 
 static uint8_t tk_trow, tk_tcol;           /* tables: row, column (table * 4 + digit) */
 static uint8_t tk_sline, tk_schar;         /* song: line (3 texts, then the slots), letter */
 static int8_t tk_slot = -1;                /* the slot the song is from / was saved in */
+static uint8_t tk_seq, tk_seq_used, tk_shift;  /* SEQ down (a tap: the next page), used as shift, held */
+static uint8_t tk_snd;                     /* instrument: the ready-made sound KNOB2 picks */
+static int32_t tk_nudge;                   /* rows from an SMK-37's < and >, for tk_updown */
+static uint8_t tk_clip_rows;               /* a copied pattern's rows (TK_CLIP) */
+static gt2_ins_t tk_iclip;                 /* a copied instrument */
+static uint8_t tk_iclip_on;
 static uint32_t tk_held;                   /* the note keys down */
 static uint8_t tk_keych[27];               /* the channel each one plays on */
 static char tk_msg[40];
@@ -128,6 +143,8 @@ static void tk_open(void)
 {
     trk = 1;
     tk_dirty = 0;
+    tk_seq = 0;                            /* (the SEQ that opened it is not a tap here) */
+    tk_clip_rows = 0;
     tk_song = 0;
     tk_row = tk_opos = 0;
     tk_view_pos(0);
@@ -150,7 +167,7 @@ static void trk_enter(int32_t slot)
         song_tail = 0;
         tk_slot = (int8_t)slot;
     } else {
-        gt2_new(G, TK_POOL, TK_POOL_SIZE, on_write, 0);
+        gt2_new_kit(G, TK_POOL, TK_POOL_SIZE, on_write, 0);
         gt = 1;
         tk_slot = -1;
     }
@@ -167,8 +184,26 @@ static void tk_leave(void)
 /* --------------------------------------------------------------------------- keys --- */
 /* the cursor's two knobs: PRESETS up / down (clockwise up: the emulator's arrow up), SELECT
  * left / right (clockwise right, as SELECT moves the step sequencer's cursor) */
-static int32_t tk_updown(void) { return -fm1_enc_take(6); }
-static int32_t tk_across(void) { return fm1_enc_take(0); }
+static int32_t tk_updown(void)
+{
+    int32_t d = -fm1_enc_take(6);
+    if (d && tk_shift) {                   /* SEQ held: 16 at a time */
+        tk_seq_used = 1;
+        d *= 16;
+    }
+    d += tk_nudge;
+    tk_nudge = 0;
+    return d;
+}
+static int32_t tk_across(void)
+{
+    int32_t d = fm1_enc_take(0);
+    if (d && tk_shift) {                   /* SEQ held: a channel (a table) a click */
+        tk_seq_used = 1;
+        d *= tk_page == TK_PATT ? 6 : tk_page == TK_TBL ? 4 : 1;
+    }
+    return d;
+}
 
 static uint32_t tk_chn(void) { return tk_col / 6u; }
 static uint32_t tk_field(void) { return tk_col % 6u; }
@@ -426,6 +461,8 @@ static void tk_keys_ins(uint32_t e)
     }
     if ((d = tk_across()) && tk_ifield == 9)
         tk_ichar = (uint8_t)((tk_ichar + 16 * 8 + d) % 16);
+    if ((d = fm1_enc_take(3)))             /* KNOB2: a ready-made sound */
+        tk_snd = (uint8_t)((tk_snd + gt2_sounds() * 8u + (uint32_t)d) % gt2_sounds());
     if (e & (1u << 12)) {
         if (tk_playing()) gt2_stop(G);
         else { uint8_t pos[3] = {tk_opos, tk_opos, tk_opos}; gt2_start(G, GT2_PLAY_POS, tk_song, pos, 0, 0); }
@@ -440,6 +477,22 @@ static void tk_keys_ins(uint32_t e)
         } else {
             uint8_t *b = tk_ibyte(tk_ifield);
             *b = (uint8_t)(*b + d);
+        }
+    }
+    if (e & (1u << 3)) {                   /* SCL: the sound KNOB2 shows into the instrument */
+        const gt2_ins_t *n = &G->instr[tk_ins];
+        if (!(n->ad | n->sr | n->ptr[0] | n->ptr[1] | n->ptr[2] | n->ptr[3]) ||
+            tk_ask(3, "SCL again: replace it")) {
+            char m[40], *p;
+            if (gt2_sound(G, tk_ins, tk_snd)) {
+                tk_say("the tables are full");
+            } else {
+                tk_dirty = 1;
+                p = cat(m, gt2_sound_name(tk_snd));
+                p = cat(p, " in I");
+                hex2(p, tk_ins);
+                tk_say(m);
+            }
         }
     }
     if (e & (1u << 7)) {                   /* GLO: clear */
@@ -547,7 +600,7 @@ static void tk_load(uint32_t slot)
         return;
     }
     if (gt2_load(G, s, len, on_write, 0) || gt2_edit(G, TK_POOL, TK_POOL_SIZE - song_tail)) {
-        gt2_new(G, TK_POOL, TK_POOL_SIZE, on_write, 0);
+        gt2_new_kit(G, TK_POOL, TK_POOL_SIZE, on_write, 0);
         tk_say("could not load it: a new song");
         tk_slot = -1;
     } else {
@@ -599,7 +652,7 @@ static void tk_keys_song(uint32_t e)
     if ((e & (1u << 3)) && tk_ask(3, "SCL again: a new song")) {   /* SCL: a new song */
         running = 0;
         fm1_delay_ms(4);
-        gt2_new(G, TK_POOL, TK_POOL_SIZE, on_write, 0);
+        gt2_new_kit(G, TK_POOL, TK_POOL_SIZE, on_write, 0);
         tk_slot = -1;
         tk_open();
         tk_say("a new song");
@@ -621,24 +674,171 @@ static void tk_keys_song(uint32_t e)
     }
 }
 
+/* pattern p has something in it (more than rests) */
+static int tk_patt_used(uint32_t p)
+{
+    uint32_t i, n = G->pattlen[p] * 4u;
+    for (i = 0; i < n; i++)
+        if (gt2_pat(G, p, i) != (i % 4u ? 0 : GT2_REST))
+            return 1;
+    return 0;
+}
+
+/* pattern p copied into a new one (an unused pattern); its number, -1: none (said why) */
+static int tk_dup(uint32_t p)
+{
+    int n = gt2_patt_unused(G, 0);
+    if (n < 0) {
+        tk_say("no unused pattern left");
+        return -1;
+    }
+    if (gt2_patt_dup(G, (uint32_t)n, p)) {
+        tk_say("the song's memory is full");
+        return -1;
+    }
+    tk_dirty = 1;
+    return n;
+}
+
+/* SEQ held: b, the buttons pressed with it (SCL, GLO, ARP) */
+static void tk_shift_keys(uint32_t b)
+{
+    char m[40], *p;
+    uint32_t c = tk_chn(), i;
+    int n;
+    if (tk_page == TK_PATT) {
+        uint32_t pt = tk_view[c];
+        if (b & (1u << 7)) {               /* GLO: copy the pattern */
+            tk_clip_rows = G->pattlen[pt];
+            for (i = 0; i < tk_clip_rows * 4u; i++)
+                TK_CLIP[i] = gt2_pat(G, pt, i);
+            hex2(cat(m, "copied P"), pt);
+            tk_say(m);
+        }
+        if ((b & (1u << 10)) && !tk_rec)
+            tk_say("REC first: then it pastes");
+        else if (b & (1u << 10)) {         /* ARP: paste it over this one */
+            if (!tk_clip_rows)
+                tk_say("nothing copied: SEQ+GLO copies");
+            else if (!tk_patt_used(pt) || tk_ask(10, "SEQ+ARP again: paste over it")) {
+                if (gt2_patt_put(G, pt, TK_CLIP, tk_clip_rows)) {
+                    tk_say("the song's memory is full");
+                } else {
+                    tk_dirty = 1;
+                    tk_down(0);
+                    hex2(cat(m, "pasted into P"), pt);
+                    tk_say(m);
+                }
+            }
+        }
+        if ((b & (1u << 3)) && !tk_rec)
+            tk_say("REC first: then it copies");
+        else if ((b & (1u << 3)) && !tk_playing() && (n = tk_dup(pt)) >= 0) {   /* SCL: a new copy */
+            tk_view[c] = (uint8_t)n;
+            p = hex2(cat(m, "P"), pt);
+            hex2(cat(p, " copied to P"), (uint32_t)n);
+            tk_say(m);
+        }
+    } else if (tk_page == TK_ORD && (b & (1u << 3))) {   /* SCL: a copy of the pattern after it */
+        uint32_t len = G->songlen[tk_song][tk_ochn];
+        uint8_t v = tk_opos < len ? gt2_ord(G, tk_song, tk_ochn, tk_opos) : GT2_LOOPSONG;
+        if (!tk_rec)
+            tk_say("REC first: then it copies");
+        else if (v >= GT2_MAX_PATT)
+            tk_say("the cursor is not on a pattern");
+        else if ((n = tk_dup(v)) >= 0) {
+            if (gt2_ord_ins(G, tk_song, tk_ochn, tk_opos + 1u, (uint8_t)n)) {
+                tk_say("no room");
+            } else {
+                tk_opos++;
+                tk_view_pos(tk_opos);
+                p = hex2(cat(m, "P"), v);
+                hex2(cat(p, " copied to P"), (uint32_t)n);
+                tk_say(m);
+            }
+        }
+    } else if (tk_page == TK_INS) {
+        if (b & (1u << 7)) {               /* GLO: copy the instrument */
+            tk_iclip = G->instr[tk_ins];
+            tk_iclip_on = 1;
+            hex2(cat(m, "copied I"), tk_ins);
+            tk_say(m);
+        }
+        if ((b & (1u << 10)) && !tk_rec)
+            tk_say("REC first: then it pastes");
+        else if (b & (1u << 10)) {         /* ARP: paste it */
+            if (!tk_iclip_on) {
+                tk_say("nothing copied: SEQ+GLO copies");
+            } else {
+                G->instr[tk_ins] = tk_iclip;
+                tk_dirty = 1;
+                hex2(cat(m, "pasted into I"), tk_ins);
+                tk_say(m);
+            }
+        }
+    }
+}
+
 /* the keys: the main loop's button edges e; HOME, FX and EDIT are the main loop's */
 static void trk_keys(uint32_t e)
 {
     uint32_t cur = fm1_in.notes, held = tk_held, taps = fm1_input_note_edges() & ~cur & ~held, i;
     int32_t d;
     uint32_t page = tk_page;
-    if (e & (1u << 11)) {                  /* SEQ: the next page */
-        tk_page = (uint8_t)((tk_page + 1u) % TK_PAGES);
-        tk_ohex = tk_ihex = 0;
+    /* SEQ: a tap (let go with nothing pressed or turned with it) the next page; held, a shift */
+    if (e & (1u << 11)) {
+        tk_seq = 1;
+        tk_seq_used = 0;
+    }
+    tk_shift = (uint8_t)(tk_seq && (fm1_in.buttons & (1u << 11)));
+    if (tk_shift && (e & (1u << 3 | 1u << 7 | 1u << 10))) {
+        tk_shift_keys(e & (1u << 3 | 1u << 7 | 1u << 10));
+        e &= ~(1u << 3 | 1u << 7 | 1u << 10);
+        tk_seq_used = 1;
+    }
+    if (tk_seq && !(fm1_in.buttons & (1u << 11))) {
+        if (!tk_seq_used) {
+            tk_page = (uint8_t)((tk_page + 1u) % TK_PAGES);
+            tk_ohex = tk_ihex = 0;
+        }
+        tk_seq = 0;
     }
     if (e & (1u << 13))
         tk_rec ^= 1;
+    /* an SMK-37's own buttons (never on an FM-1): FADER BANK / KNOB BANK a step forward / back (on PATTERNS by
+     * the step, nothing written: a rest skipped; elsewhere a row); > / < the next / previous channel (table) */
+    if (e & (3u << 14)) {
+        int32_t d = (int32_t)(e >> 15 & 1u) - (int32_t)(e >> 14 & 1u);
+        if (page != TK_PATT)
+            tk_nudge += d;
+        else if (!tk_playing())
+            tk_down(d * (tk_step ? tk_step : 1));
+    }
+    if (e & (3u << 16)) {
+        int32_t d = (int32_t)(e >> 17 & 1u) - (int32_t)(e >> 16 & 1u);
+        if (page == TK_PATT)
+            tk_col = (uint8_t)((tk_col + 18 + 6 * d) % 18);
+        else if (page == TK_ORD) {
+            tk_ochn = (uint8_t)((tk_ochn + 3 + d) % 3);
+            tk_ohex = 0;
+        } else if (page == TK_TBL)
+            tk_tcol = (uint8_t)((tk_tcol + 16 + 4 * d) % 16);
+    }
     if (e & (1u << 1) && tk_oct < 7) tk_oct++;
     if (e & (1u << 0) && tk_oct > 0) tk_oct--;
     if (e & (1u << 5))                     /* LFO: mute the channel */
         G->chn[tk_chn()].mute ^= 1;
-    if ((d = fm1_enc_take(2)))             /* KNOB1: the instrument */
+    if ((d = fm1_enc_take(2))) {           /* KNOB1: the instrument (its name said) */
+        char m[24], *p;
+        const char *nm;
         tk_ins = (uint8_t)((tk_ins - 1 + (GT2_MAX_INSTR - 1) * 8 + d) % (GT2_MAX_INSTR - 1) + 1);
+        nm = G->instr[tk_ins].name;
+        p = cat(hex2(cat(m, "I"), tk_ins), " ");
+        for (i = 0; i < 16 && nm[i]; i++)
+            *p++ = nm[i] >= 32 && nm[i] < 127 ? nm[i] : ' ';
+        *p = 0;
+        tk_say(m);
+    }
     if ((e & (1u << 9)) && page != TK_SONG)
         tk_quick_save();
     switch (page) {
@@ -872,6 +1072,8 @@ static void tk_draw_ins(void)
         }
     }
     text(152, TK_Y0 + 2 + 2 * 16, "-> TABLES", C_DGREY);
+    text(0, TK_Y0 + 2 + 10 * 16 + 4, "KNOB2 sound", C_GREY);   /* a ready-made sound: SCL loads it */
+    text(104, TK_Y0 + 2 + 10 * 16 + 4, gt2_sound_name(tk_snd), C_LGREEN);
 }
 
 static void tk_draw_tbl(void)
@@ -999,11 +1201,16 @@ static void trk_draw(void)
     fill(0, 226, 240, 14, C_DARK);
     if ((int32_t)(tk_msg_until - ms) > 0) {
         text(2, 227, tk_msg, C_YELLOW);
+    } else if (tk_shift) {
+        static const char *const SHIFT[TK_PAGES] = {
+            "+GLO copy ARP paste SCL dup", "+SCL copy of patt after", "+GLO copy ARP paste",
+            "+PRESETS 16 rows SELECT table", "+PRESETS 16 lines a turn"};
+        text(2, 227, SHIFT[tk_page], C_LGREEN);
     } else {
         static const char *const HELP[TK_PAGES][2] = {
             {"REC edit PLAY loop SEQ page", "GLO clr ARP off SCL/ENV row"},
             {"REC edit PLAY from SEQ page", "SCL/ENV entry GLO restart"},
-            {"REC edit KNOB1 instr SEQ pg", "C4..D#5 = hex 0..F"},
+            {"REC edit KNOB1 instr SEQ pg", "SCL load sound, C4.. = hex"},
             {"REC edit SEQ page", "SCL/ENV row GLO clear"},
             {"SAVE save GLO load ARP del", "SCL new song HOME leave"}};
         text(2, 227, HELP[tk_page][tk_rec], C_GREY);

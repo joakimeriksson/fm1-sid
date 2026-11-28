@@ -105,11 +105,12 @@ static void chip_filter(sidsyn_t *y, uint32_t c)
 static void voice_regs(sidsyn_t *y, syn_voice_t *v)
 {
     const sid_patch_t *p = &y->p;
-    int32_t pitch = ((int32_t)v->note + y->transpose + p->wt_note[v->pos]) * 256 + v->sweep;
+    int32_t pitch = ((int32_t)v->note + y->transpose + p->wt_note[v->pos]) * 256 + v->sweep + y->bend;
+    int32_t depth = (p->vib_depth && v->frame >= p->vib_delay ? p->vib_depth : 0) + y->modw * 2;
     uint32_t fr, ctrl;
-    if (p->vib_depth && v->frame >= p->vib_delay) {
+    if (depth) {
         int32_t ph = v->vib & 1023, tri = (ph < 512 ? ph : 1023 - ph) - 256;   /* -256..255 */
-        pitch += tri * p->vib_depth >> 8;
+        pitch += tri * depth >> 8;
     }
     fr = note_reg(pitch);
     wr(y, v, SID_FREQ_LO, fr & 0xFFu);
@@ -122,7 +123,7 @@ static void voice_regs(sidsyn_t *y, syn_voice_t *v)
         v->ctrl = (uint8_t)ctrl;
     }
     if (p->mod && y->voice < 0) {                     /* voice 3: the silent sync / ring source */
-        fr = note_reg(((int32_t)v->note + y->transpose + p->mod_note) * 256);
+        fr = note_reg(((int32_t)v->note + y->transpose + p->mod_note) * 256 + y->bend);
         cw(y, v->chip, 14 + SID_FREQ_LO, fr & 0xFFu);
         cw(y, v->chip, 14 + SID_FREQ_HI, fr >> 8);
         cw(y, v->chip, 14 + SID_CTRL, SID_TRI);
@@ -192,6 +193,8 @@ void sidsyn_init(sidsyn_t *y, uint32_t nchips, sid_model_t model, uint32_t fs)
     y->write = 0;
     y->env = 0;
     y->user = 0;
+    y->bend = 0;
+    y->modw = 0;
     for (c = 0; c < nchips; c++)
         sid_init(&y->chip[c], model, SID_CLOCK_PAL, fs);
     sidsyn_set_patch(y, &SID_PATCHES[0]);
@@ -308,8 +311,8 @@ static void tick(sidsyn_t *y)
             if (v->sweep < -24 * 256)
                 v->sweep = -24 * 256;
         }
-        if (v->frame >= p->vib_delay)
-            v->vib += p->vib_speed;
+        if (v->frame >= p->vib_delay || y->modw)   /* (the mod wheel's vibrato: the patch's speed, or 24) */
+            v->vib += p->vib_speed || !y->modw ? p->vib_speed : 24;
         voice_regs(y, v);
         if (!v->held && !venv(y, v))
             v->busy = 0;

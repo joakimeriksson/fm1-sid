@@ -218,7 +218,33 @@ cutoff, resonance, attack, release. **SEQ** opens the step sequencer: three trac
 **PLAY** runs it, **REC** records (running: onto the nearest step; stopped: at the cursor,
 which **SELECT** moves), **SCL** / **ENV** / **LFO** pick track 1 / 2 / 3, **PRESETS** its
 instrument (track 3 starts as a drum kit), **ALGORITHM** the tempo, **GLO** clears a step,
-**ARP** a track.
+**ARP** a track. From a MIDI keyboard (or an SMK-37's own wheels and faders): the **pitch wheel** bends
+±2 semitones, the **mod wheel** (CC 1) adds vibrato, **CC 70-73** set KNOB1-4 (the middle of a fader is the
+instrument's own) and CC 123 stops every note.
+
+### On an SMK-37
+
+FM-1 SID runs on the M-Vave SMK-37 too, as an fm1-dock module (fm1-dock's page adds it; it needs 268 KiB in one
+of the SMK-37's two module areas). Its controls are the FM-1's under fm1-dock's names
+([SMK37.md](https://github.com/joakimeriksson/fm1-dock/blob/main/SMK37.md)):
+
+| FM-1 SID says | SMK-37 | | FM-1 SID says | SMK-37 |
+|---|---|---|---|---|
+| SEQ, ARP, FX | **SEQ**, **ARP**, **FX** | | PRESETS / SELECT / ALGORITHM | **K4** / **K2** / **K3** |
+| PLAY / REC | **SEQ PLAY** / **SEQ REC** | | KNOB1-4 | **K5-K8** |
+| SCL / ENV / LFO | **SCALE** / **CHORD** / **NOTE REPEAT** | | EDIT / GLO / SAVE | **PARA** / **GLOBE** / **BT** |
+| HOME | **PATCH** | | OCT− / OCT+ | **OCTAVE−** / **OCTAVE+** |
+
+And the SMK-37's own buttons, which the FM-1 has not:
+
+| | Player | SID synth | GoatTracker editor |
+|---|---|---|---|
+| **<** / **>** | previous / next tune | previous / next track | previous / next channel (on TABLES the table) |
+| **KNOB BANK** / **FADER BANK** | | the sequencer's cursor (off its page: the instrument) back / on | a step back / on: on PATTERNS by the step (KNOB4), nothing written |
+
+The outer keys (C3-E3, G#5-C6) follow FM-1 SID's octave, in the synth and in the editor (with an fm1-dock that
+takes a module's octave); the wheels and the four faders are the synth's (above). A module with no tunes of its
+own lists only the saved songs once there is one (its own tune again when the last one goes).
 
 ### The GoatTracker editor
 
@@ -239,17 +265,34 @@ GoatTracker's own manual (`readme.txt` in its release) explains all of it in dep
 editor here edits the same song, and it plays exactly as in GoatTracker.
 
 **New to trackers?** Start with [your first chiptune, step by step](#your-first-chiptune-step-by-step): a bass, chords
-and drums from an empty song in about 15 minutes. The pages below are the reference.
+and drums from a new song in about 15 minutes. The pages below are the reference.
 
 **Open it**: press **SEQ** in the player. If the tune playing is a GoatTracker song, it opens
-in the editor; if it is a .sid tune, you get a new, empty song. **HOME** leaves the editor
+in the editor; if it is a .sid tune, you get a new song. **HOME** leaves the editor
 (press it twice if there are changes you have not saved: they are lost when you leave).
+
+**A new song comes with sounds**: its instruments 01-0E are ready to play, so you can start writing notes at
+once. Turn **KNOB1** to pick one; the bottom line names it.
+
+| | Sound | | Sound |
+|---|---|---|---|
+| 01 | Bass (pulse, the classic PWM sweep) | 08 | Filter bass (sawtooth through the filter; on channel 1) |
+| 02 | Lead (the bass's sound, held, with vibrato) | 09 | Triangle lead (with vibrato) |
+| 03 | Chord minor (an arpeggio) | 0A | Saw lead (with vibrato) |
+| 04 | Kick | 0B | Octave arp |
+| 05 | Snare | 0C | Open hihat |
+| 06 | Hihat | 0D | Tom |
+| 07 | Chord major | 0E | Slow saw pad |
+
+Any of them can also be loaded into any instrument of any song: [INSTRUMENT](#instrument), **KNOB2** and **SCL**.
 
 #### Controls on every page
 
 | Control | What it does |
 |---|---|
-| **SEQ** | next page: PATTERNS → ORDERS → INSTRUMENT → TABLES → SONG |
+| **SEQ** (a tap) | next page: PATTERNS → ORDERS → INSTRUMENT → TABLES → SONG |
+| **SEQ** (held) + **SELECT** | a channel a click (PATTERNS), a table (TABLES); an SMK-37 also has **<** / **>** ([On an SMK-37](#on-an-smk-37)) |
+| **SEQ** (held) | a shift for the buttons below ([SEQ held](#seq-held-copy-paste-and-faster-moves)); the bottom line lists them while you hold it |
 | **REC** | edit on / off. Off, nothing changes and the keys just play notes. On, the red **REC** shows |
 | **PRESETS** (turn) | move up / down |
 | **SELECT** (turn) | move left / right |
@@ -274,6 +317,21 @@ in the editor; if it is a .sid tune, you get a new, empty song. **HOME** leaves 
 The top line shows the page, the instrument (`I01`), the octave (`O4`), the step (`S1`, on
 the patterns page), **REC**, `PLY` while it plays, and `*` when there are unsaved changes. The
 bottom line says which keys do what on the page, and shows messages.
+
+#### SEQ held: copy, paste and faster moves
+
+Hold **SEQ** and press or turn another control. Letting go of SEQ after that does not change the page.
+
+| Page | SEQ held + | What it does |
+|---|---|---|
+| every page | **PRESETS** (turn) | move 16 rows (lines) a click |
+| PATTERNS | **GLO** | copy the cursor's pattern |
+| PATTERNS | **ARP** (REC on) | paste it over the cursor's pattern, its length too (twice if that one has notes) |
+| PATTERNS | **SCL** (REC on) | a copy of the cursor's pattern in an unused pattern, shown on the cursor's channel: the next bar, to change |
+| ORDERS | **SCL** (REC on) | a copy of the pattern at the cursor, put in the list right after it: the song one bar longer |
+| INSTRUMENT | **GLO** / **ARP** (REC on) | copy the instrument / paste it into the one shown |
+
+A copied pattern is forgotten when another song is loaded.
 
 #### PATTERNS
 
@@ -329,7 +387,13 @@ position.
 
 #### INSTRUMENT
 
-**KNOB1** picks the instrument (01-3F). Its fields, in hex:
+**KNOB1** picks the instrument (01-3F). **KNOB2** picks a ready-made sound (the bottom of the page shows it:
+Bass, Lead, Chord minor, Kick, Snare, ... the list above), and **SCL** with REC on loads it into the
+instrument (twice if the instrument has something in it): its envelope, its name and its programs in the tables.
+A program already in the song's tables is used again; otherwise it goes after the table's last row.
+*"the tables are full"*: there is no room left in one of them.
+
+Its fields, in hex:
 
 | Field | What it is |
 |---|---|
@@ -374,7 +438,7 @@ each (`>` marks the song's own slot).
 | **SAVE** | save the song into this slot (press twice to save over another song) |
 | **GLO** | load the song in this slot (twice if there are unsaved changes) |
 | **ARP** | delete the slot (twice) |
-| **SCL** | a new, empty song (twice) |
+| **SCL** | a new song, with the ready-made sounds (twice) |
 
 **Saving**: **SAVE** on any other page saves into the song's own slot, or the first free one.
 The sound stops for a moment while it is written. Saved songs stay when the FM-1 is off and
@@ -388,12 +452,16 @@ A loop with the classic C64 sound: a pulsing bass, arpeggio chords (the chord pl
 fast it sounds like one) and drums made of noise. About 15 minutes, all on the FM-1; every step below was
 played key by key on the emulated FM-1 and the bar recorded. It is one bar, and step 6 says where to take it from there.
 
+**In a hurry?** A new song already has the six instruments and the tables of steps 2 and 3 (they are the first
+six of its [ready-made sounds](#the-goattracker-editor)): do step 1, then go on at step 4. Steps 2 and 3 are how
+those sounds are made, and worth reading once; typing them changes nothing in a new song.
+
 What you type are hex digits, with **REC** on: the 16 keys from **C4** to **D#5** type **0**-**F**
 ([the table above](#controls-on-every-page)). "Turn **PRESETS**" moves the cursor up or down, "turn
 **SELECT**" left or right, one row or one digit a click.
 
 **1. A new song.** In the player press **SEQ**: the editor opens the song playing. Press **SEQ** four more
-times, to the SONG page, and **SCL** twice: a new, empty song.
+times, to the SONG page, and **SCL** twice: a new song, with its ready-made sounds.
 
 **2. Six instruments.** Press **SEQ** three times, to INSTRUMENT, and **REC** (it lights red). Instrument 01 is
 shown, the cursor on Attack/Decay. Type its digits: each pair fills a field and moves to the next.
@@ -453,10 +521,11 @@ steps to it), and **SEQ** there opens it again.
 
 - **A melody**: channel 2 with instrument 02 (Lead) instead of the chords, or a new pattern for it: **KNOB2** on
   PATTERNS shows another pattern number on the cursor's channel, and on ORDERS you say which plays when.
-- **More bars**: on ORDERS, **SCL** inserts entries. A transpose before a pattern plays it higher: `F2` then
-  `00` plays the bass two semitones up, the same pattern.
-- **A major chord**: wave rows `41 00` `41 04` `41 07` `41 0C` and an `FF` back to the first of them, in rows of
-  their own (for example from 16), and an instrument whose Wavetable points there.
+- **More bars**: on ORDERS, with REC on, hold **SEQ** and press **SCL** on a pattern: a copy of it comes right after,
+  as a new pattern to change (do it on each channel). Or **SCL** alone inserts the same pattern again. A transpose
+  before a pattern plays it higher: `F2` then `00` plays the bass two semitones up, the same pattern.
+- **A major chord**: instrument 07 is one (wave rows `41 00` `41 04` `41 07` `41 0C` and an `FF` back to the first
+  of them, from row 16). Make your own the same way: rows of their own, and an instrument whose Wavetable points there.
 - **The filter**: the commands **B** (filter on, which channels), **C** (cutoff) and **A** (a filter table
   program) in the patterns: a bass with a sweeping filter is the next classic sound.
 - **Learn from the masters**: the songs in the player (Dojo, Unleash, Sanction and the others, from GoatTracker
@@ -829,6 +898,11 @@ pack the page builds from its playlist, and around it a player:
   one in C64 BASIC).
   hvsc.c64.org sends `Access-Control-Allow-Origin: *`; no tune is hosted with the page.
 - **Your files**: .sid files dropped on the page or picked join the playlist, locally.
+- **On my FM-1**: FM-1 SID's 16 song slots on a real FM-1 or SMK-37, over Web MIDI with SysEx (fm1-dock's bank
+  commands; `web/docklink.js` and `web/songs.js`, the same files as sid-tracker's `fm1-link.js` and
+  `fm1-songs.js`): each slot's song played on the page, downloaded as a .sng, or deleted, and the GoatTracker song
+  playing on the page saved into a slot, where FM-1 SID lists it and its editor opens it. "Play on my FM-1" with a
+  .sng playing points there.
 - **SID synth**: the page's mode switch (HOME on the panel) turns the FM-1 into the synth; the
   Instruments tab lists the 12 patches, the computer keyboard (A W S E D ... ; ') and a MIDI
   keyboard over Web MIDI play the note keys (MIDI notes fold into the keys' range), and the

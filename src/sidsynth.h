@@ -78,6 +78,10 @@ typedef struct {
     void (*write)(void *user, uint32_t chip, uint32_t reg, uint32_t val);
     uint32_t (*env)(void *user, uint32_t chip, uint32_t voice);
     void *user;
+    /* the player's hands on every sounding voice: the pitch wheel (Q8 semitones, 0: none) and the
+     * mod wheel (0..127: vibrato from no depth to a semitone, on any patch, at once) */
+    int32_t bend;
+    uint8_t modw;
 } sidsyn_t;
 
 void sidsyn_init(sidsyn_t *y, uint32_t nchips, sid_model_t model, uint32_t fs);

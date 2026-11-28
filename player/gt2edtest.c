@@ -11,7 +11,7 @@
 #include <string.h>
 #include "gt2.h"
 
-#define POOL 61808u                        /* as the firmware's: psid_mem less GT2_SIZE_MAX */
+#define POOL 61296u                        /* as the firmware's: psid_mem less GT2_SIZE_MAX and a pattern */
 static uint8_t regs[2][25];
 static int which;
 static void wr(void *user, uint32_t cycle, uint32_t reg, uint32_t val) { (void)user; (void)cycle; regs[which][reg] = (uint8_t)val; }
@@ -40,7 +40,7 @@ static int same_play(gt2_t *a, gt2_t *b, uint32_t song, uint32_t frames)
 
 static void edit_once(gt2_t *g)
 {
-    uint32_t p = rnd(GT2_MAX_PATT), s = rnd(g->nsongs + 1u), c = rnd(3), op = rnd(16), r;
+    uint32_t p = rnd(GT2_MAX_PATT), s = rnd(g->nsongs + 1u), c = rnd(3), op = rnd(19), r;
     uint8_t *b;
     if (rnd(3)) p = rnd(8);                /* (mostly the patterns songs use) */
     if (s >= GT2_MAX_SONGS) s = 0;
@@ -80,7 +80,79 @@ static void edit_once(gt2_t *g)
     }
     case 14: g->songname[rnd(32)] = (char)('a' + rnd(26)); break;
     case 15: g->chn[c].mute ^= rnd(2); break;
+    case 16: gt2_patt_dup(g, rnd(3) ? rnd(8) : p, rnd(8)); break;
+    case 17: {                             /* a pattern from a copy of rows */
+        static uint8_t rows[GT2_MAX_ROWS * 4];
+        uint32_t n = 1 + rnd(GT2_MAX_ROWS), i;
+        for (i = 0; i < n * 4; i++)
+            rows[i] = (uint8_t)(i % 4 ? rnd(4) : rnd(2) ? GT2_REST : GT2_FIRSTNOTE + rnd(40));
+        gt2_patt_put(g, p, rows, n);
+        break;
     }
+    case 18: gt2_sound(g, 1 + rnd(GT2_MAX_INSTR - 1), rnd(gt2_sounds())); break;
+    }
+}
+
+static int new_kit;                        /* check() without a file: the kit's new song */
+
+/* the kit (player/gt2edit.c gt2_sound): the user guide's first chiptune row for row, the same
+ * rows found again when a sound is loaded twice, room checked; pattern copies */
+static int kit_checks(void)
+{
+    static uint8_t pool[POOL];
+    static gt2_t g;
+    static const uint8_t WAVE[21][2] = {{0x41, 0x00}, {0x0f, 0x80}, {0xff, 0x02}, {0x41, 0x00}, {0x41, 0x03},
+        {0x41, 0x07}, {0x41, 0x0c}, {0xff, 0x04}, {0x81, 0xa8}, {0x11, 0x9f}, {0x11, 0x9a}, {0x11, 0x96},
+        {0xff, 0x00}, {0x81, 0xbe}, {0x81, 0xba}, {0x81, 0xb6}, {0x81, 0xb2}, {0xff, 0x00}, {0x81, 0xd4},
+        {0x81, 0xd0}, {0xff, 0x00}};
+    static const uint8_t PULSE[4][2] = {{0x87, 0x40}, {0x30, 0x08}, {0x30, 0xf8}, {0xff, 0x02}};
+    static const uint8_t INS[7][7] = {{0}, {0x08, 0x48, 0x01, 0x01, 0, 0, 0}, {0x09, 0xa8, 0x01, 0x01, 0, 0x01, 8},
+        {0x09, 0xa8, 0x04, 0x01, 0, 0, 0}, {0x00, 0x88, 0x09, 0, 0, 0, 0}, {0x00, 0x9a, 0x0e, 0, 0, 0, 0},
+        {0x00, 0x56, 0x13, 0, 0, 0, 0}};
+    uint32_t i, ok = 1, used;
+    uint8_t rows[8];
+    gt2_new_kit(&g, pool, POOL, wr, 0);
+    for (i = 0; i < 21; i++)
+        if (g.ltable[GT2_WTBL][i] != WAVE[i][0] || g.rtable[GT2_WTBL][i] != WAVE[i][1]) ok = 0;
+    for (i = 0; i < 4; i++)
+        if (g.ltable[GT2_PTBL][i] != PULSE[i][0] || g.rtable[GT2_PTBL][i] != PULSE[i][1]) ok = 0;
+    if (g.ltable[GT2_STBL][0] != 0x08 || g.rtable[GT2_STBL][0] != 0x18) ok = 0;
+    for (i = 1; i < 7; i++) {
+        const gt2_ins_t *n = &g.instr[i];
+        if (n->ad != INS[i][0] || n->sr != INS[i][1] || n->ptr[0] != INS[i][2] || n->ptr[1] != INS[i][3] ||
+            n->ptr[2] != INS[i][4] || n->ptr[3] != INS[i][5] || n->vibdelay != INS[i][6] ||
+            n->gatetimer != 2 || n->firstwave != 9)
+            ok = 0;
+    }
+    printf("the kit: the first chiptune's instruments and tables %s\n", ok ? "ok" : "FAIL");
+    /* again: no new rows */
+    for (used = 0; used < GT2_TABLELEN && (g.ltable[GT2_WTBL][used] | g.rtable[GT2_WTBL][used]); used++) ;
+    for (i = 0; i < gt2_sounds(); i++)
+        if (gt2_sound(&g, 40u + i, i) || g.instr[40u + i].ptr[0] != g.instr[1u + i].ptr[0] ||
+            g.instr[40u + i].ptr[2] != g.instr[1u + i].ptr[2]) ok = 0;
+    for (i = 0; i < GT2_TABLELEN && (g.ltable[GT2_WTBL][i] | g.rtable[GT2_WTBL][i]); i++) ;
+    if (i != used) ok = 0;
+    /* a full table: nothing changes */
+    for (i = 0; i < GT2_TABLELEN; i++) { g.ltable[GT2_FTBL][i] = 0x01; g.rtable[GT2_FTBL][i] = 0x01; }
+    {
+        gt2_ins_t before = g.instr[30];
+        if (!gt2_sound(&g, 30, 7) || memcmp(&before, &g.instr[30], sizeof before)) ok = 0;
+    }
+    printf("    loaded again: the same rows; a full table: nothing changed %s\n", ok ? "ok" : "FAIL");
+    /* copies */
+    gt2_new_kit(&g, pool, POOL, wr, 0);
+    gt2_patt_w(&g, 0)[0] = GT2_FIRSTNOTE + 30;
+    gt2_patt_len(&g, 0, 16);
+    if (gt2_patt_unused(&g, 0) != 3) ok = 0;   /* (0..2: subtune 0 plays them) */
+    if (gt2_patt_dup(&g, 3, 0) || g.pattlen[3] != 16 || gt2_pat(&g, 3, 0) != GT2_FIRSTNOTE + 30 ||
+        gt2_pat(&g, 3, 16 * 4) != GT2_ENDPATT) ok = 0;
+    if (gt2_patt_unused(&g, 0) != 4) ok = 0;   /* (3 is written now) */
+    rows[0] = GT2_FIRSTNOTE + 12; rows[1] = 2; rows[2] = 0xf; rows[3] = 6;
+    rows[4] = GT2_KEYOFF; rows[5] = rows[6] = rows[7] = 0;
+    if (gt2_patt_put(&g, 1, rows, 2) || g.pattlen[1] != 2 || gt2_pat(&g, 1, 3) != 6 || gt2_pat(&g, 1, 4) != GT2_KEYOFF ||
+        gt2_pat(&g, 3, 0) != GT2_FIRSTNOTE + 30 || gt2_pat(&g, 0, 0) != GT2_FIRSTNOTE + 30) ok = 0;
+    printf("    pattern copies %s\n", ok ? "ok" : "FAIL");
+    return ok;
 }
 
 static int check(const char *name, const uint8_t *file, uint32_t len, uint32_t edits)
@@ -105,7 +177,7 @@ static int check(const char *name, const uint8_t *file, uint32_t len, uint32_t e
         for (i = 1; i <= a.nsongs; i++)
             if (!same_play(&a, &b, i, 3000)) { printf("    FAIL: in the pool subtune %u plays differently\n", i); ok = 0; }
     } else {
-        if (gt2_new(&b, pool, POOL, wr, 0)) return 0;
+        if ((new_kit ? gt2_new_kit : gt2_new)(&b, pool, POOL, wr, 0)) return 0;
         printf("%s:\n", name);
     }
     /* edits while it plays */
@@ -157,6 +229,9 @@ int main(int argc, char **argv)
         }
     }
     fails += !check("a new song", 0, 0, edits);
-    printf("%u of %u ok\n", songs + 1 - fails, songs + 1);
+    new_kit = 1;
+    fails += !check("a new song with the kit", 0, 0, edits);
+    fails += !kit_checks();
+    printf("%u of %u ok\n", songs + 3 - fails, songs + 3);
     return fails != 0;
 }

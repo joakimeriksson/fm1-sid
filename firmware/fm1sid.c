@@ -85,6 +85,7 @@ static const uint8_t *tune_ptr[MAXTUNES];
 static uint32_t tune_len[MAXTUNES], tune_song[MAXTUNES], ntunes, first_tune, pack_flags;
 static int8_t tune_slot[MAXTUNES];          /* a song saved in flash: its slot (the pack's: -1) */
 static uint32_t npack, pack_end;            /* the pack's entries; where the image and pack end */
+static uint8_t own_only;                    /* no pack: the list's one entry is the own tune (list_store) */
 
 static uint32_t rd32(const uint8_t *b) { return b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24; }
 
@@ -115,6 +116,7 @@ static void load_pack(void)
         if ((uint32_t)_pack + 16u + 12u * n > pack_end)
             pack_end = (uint32_t)_pack + 16u + 12u * n;
     }
+    own_only = !ntunes;
     if (!ntunes) {
         tune_ptr[0] = HOUSE;
         tune_len[0] = sizeof HOUSE;
@@ -176,7 +178,7 @@ static uint32_t patch;                      /* the polyphonic synth's SID_PATCHE
 static int32_t octave;                      /* -2..2 */
 static int32_t knob[4];                     /* its knobs: cutoff offset, resonance, attack, release */
 static uint8_t key_note[27];                /* the note each held key started */
-enum { CMD_ON, CMD_OFF, CMD_PATCH, CMD_ALLOFF, CMD_PARTS, CMD_SEQ };
+enum { CMD_ON, CMD_OFF, CMD_PATCH, CMD_ALLOFF, CMD_PARTS, CMD_SEQ, CMD_BEND, CMD_MOD };
 typedef struct { uint8_t op, arg, tgt; } cmd_t;
 #define NCMD 64u
 static cmd_t cmdq[NCMD];
@@ -216,7 +218,15 @@ static uint8_t key_tgt[27];                 /* the instance each held key plays 
 static void list_store(void)
 {
     uint32_t i, len;
-    ntunes = npack;
+    /* (with no pack the own tune stands in only while no song is saved: the songs are the list) */
+    for (i = 0; own_only && i < ST_SLOTS && !st_song(i, 0, 0); i++) ;
+    ntunes = own_only && i < ST_SLOTS ? 0u : npack;
+    if (own_only && ntunes) {               /* (no song: the own tune back, a song may have had its place) */
+        tune_ptr[0] = HOUSE;
+        tune_len[0] = sizeof HOUSE;
+        tune_song[0] = 0;
+        tune_slot[0] = -1;
+    }
     for (i = 0; i < ST_SLOTS && ntunes < MAXTUNES; i++) {
         if (!(len = st_song(i, 0, 0)))
             continue;
@@ -450,6 +460,13 @@ static void syn_step(void)
                 load_patch(POLY);
             }
             parts = c->arg;
+        } else if (c->op == CMD_BEND || c->op == CMD_MOD) {   /* the wheels: every instance */
+            for (i = 0; i < sizeof inst / sizeof inst[0]; i++) {
+                if (c->op == CMD_BEND)
+                    inst[i].bend = ((int32_t)c->arg - 128) * 4;   /* (128 the middle; +-2 semitones, Q8) */
+                else
+                    inst[i].modw = c->arg;
+            }
         } else if (c->op == CMD_SEQ) {
             seq_on = c->arg;
             if (c->arg) {
@@ -1220,6 +1237,11 @@ static void synth_keys(uint32_t e)
     uint32_t cur = fm1_in.notes, held = syn_held, taps = fm1_input_note_edges() & ~cur & ~held, i, tgt;
     int32_t pre = fm1_enc_take(6), sl = fm1_enc_take(0), al = fm1_enc_take(1);
     uint8_t want;
+    /* an SMK-37's own buttons: FADER BANK / KNOB BANK as SELECT a click forward / back (the sequencer's cursor; off
+     * its page the patch), > / < the next / previous track */
+    sl += (int32_t)(e >> 15 & 1u) - (int32_t)(e >> 14 & 1u);
+    if (e & (1u << 17)) sel = (uint8_t)((sel + 1u) % NTRK);
+    if (e & (1u << 16)) sel = (uint8_t)((sel + NTRK - 1u) % NTRK);
     if (e & (1u << 11))                     /* SEQ: the sequencer's page */
         seq_view = !seq_view;
     if (e & (1u << 12)) {                   /* PLAY: run / stop */
@@ -1351,7 +1373,9 @@ static void leds(void)
 
 /* ------------------------------------------------------------------------ MIDI in --- */
 /* USB-MIDI's notes: the synth (as its keys, at their own pitch) or the editor (firmware/tracker.c);
- * a program change: the player's tune */
+ * a program change: the player's tune. The synth also takes the pitch wheel (+-2 semitones), the mod
+ * wheel (CC 1: vibrato), CC 70..73 as KNOB1..4 (an SMK-37's four faders: cutoff, resonance, attack,
+ * release; the middle of a fader is the patch's own) and CC 123 (all notes off) */
 static uint8_t midi_tgt[128];               /* the synth instance each note plays */
 
 static void midi_note(uint32_t n, int on)
@@ -1380,6 +1404,20 @@ static void midi_in(void)
             midi_note(d1, 0);
         else if (st == 0xC0u && !mode && !trk)
             start(d1 % ntunes, 1);
+        else if (st == 0xE0u)
+            syn_cmd(CMD_BEND, (d2 << 7 | d1) >> 6, 0);
+        else if (st == 0xB0u && d1 == 1u)
+            syn_cmd(CMD_MOD, d2, 0);
+        else if (st == 0xB0u && d1 == 123u)
+            syn_cmd(CMD_ALLOFF, 0, 0);
+        else if (st == 0xB0u && d1 >= 70u && d1 <= 73u && mode) {
+            uint32_t k = d1 - 70u, t = parts_req ? sel : POLY;
+            int32_t *kn = parts_req ? trk_knob[sel] : knob, lim = k ? 15 : 64;
+            kn[k] = ((int32_t)d2 - 64) * lim / 63;
+            if (kn[k] > lim) kn[k] = lim;
+            if (kn[k] < -lim) kn[k] = -lim;
+            syn_knobs(t);
+        }
     }
 }
 
@@ -1486,6 +1524,7 @@ static void app_step(void)
         trk_enter(tune_slot[play_idx]);
     } else {
         step = fm1_enc_take(6) + fm1_enc_take(0);
+        step += (int32_t)(e >> 17 & 1u) - (int32_t)(e >> 16 & 1u);   /* (an SMK-37's > and <) */
         if (e & (1u << 1)) step++;
         if (e & (1u << 0)) step--;
         if (step) {
