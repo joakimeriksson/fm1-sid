@@ -1541,7 +1541,7 @@ static void rescue_now(void)
 
 /* the app: app_init once, then app_step over and over (Dinghy: app_main, between its platform_poll;
  * fm1-dock's module: from the host's draw(), dock/fm1sid_module.c) */
-static uint32_t last_draw, last_ms, hold, home_t;
+static uint32_t last_draw, last_ms, hold, home_t, home_down;
 
 static void app_init(void)
 {
@@ -1565,7 +1565,19 @@ static void app_step(void)
     if (running)
         played_ms += now - last_ms;
     last_ms = now;
-    e = fm1_input_edges(0);
+    {
+        uint32_t rel;
+        e = fm1_input_edges(&rel);
+        /* HOME acts when let go after a short press (under 1 s): held, it is fm1-dock's picker (1.5 s) or the USB
+         * rescue (5 s), and a press that switched to the synth on the way there would not be undone */
+        if (e & (1u << 8))
+            home_down = now ? now : 1u;
+        e &= ~(1u << 8);
+        if ((rel & (1u << 8)) && home_down && now - home_down < 1000u)
+            e |= 1u << 8;
+        if (rel & (1u << 8))
+            home_down = 0;
+    }
     {                                   /* into the player (or its chip changed): its synth takes the synth's sound */
         static uint8_t was_player, jam_model = 0xFFu;
         uint8_t player = (uint8_t)(!mode && !trk);
