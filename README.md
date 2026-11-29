@@ -6,6 +6,8 @@ on the **MOS 6581 / 8580 SID**, the Commodore 64's sound chip?
 
 **Just want to use it?**
 
+- **Watch it first:** [the 2½-minute tutorial](https://www.youtube.com/watch?v=gNi-Ny2an1c): C64 tunes from the web page, then a first
+  GoatTracker song on the FM-1 and on an SMK-37 (recorded in fm1-emu).
 - **Put it on your FM-1** from the browser (Chrome, Edge), over USB: on [fm1-dock's page](https://joakimeriksson.github.io/fm1-dock/#install), install
   fm1-dock, then **Add FM-1 SID to my fm1-dock**.
 - **Try it first** in the browser, the whole FM-1 emulated: [the FM-1 SID page](https://joakimeriksson.github.io/fm1-emu/fm1-sid/).
