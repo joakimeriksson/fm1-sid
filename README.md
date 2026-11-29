@@ -59,7 +59,7 @@ playroutine straight from the file, the sound comes from reSID 0.16 (or the own 
 LCD shows the three voices, sync / ring and the filter. It runs in `fm1-emu` and as a web page
 (`web/`, GitHub Pages) where the whole FM-1 is emulated and all of HVSC can be searched and
 played; the tunes are fetched straight from hvsc.c64.org. The sound matches reSID on the
-computer. As a synth (which its update package starts as) it has a step sequencer and stereo
+computer. As a synth it has a step sequencer and stereo
 effects after Felucca's: chorus, delay and reverb.
 
 New: RSID tunes (Arkanoid, Great Giana Sisters, Game Over and others) run on a whole emulated
@@ -135,8 +135,8 @@ FM-1 SID can also be the whole firmware: fm1-dock with FM-1 SID as its only synt
    Firmware Hub or [MvaveFM1Unbricker](https://github.com/Quixotic7/MvaveFM1Unbricker) with the
    official firmware (issues #22 and #23). FM-1 SID never writes the flash this needs.
 
-The package from the page starts as the **SID synth**: it is silent until you play a key.
-Press **HOME** for the **tune player**.
+The package starts in the **tune player**, with GoatTracker 2's example songs. A short press of **HOME** switches to the
+**SID synth** and back.
 
 ### The tune player
 
@@ -152,7 +152,7 @@ note, envelope, pulse width), the filter and an oscilloscope.
 | the keys, MIDI notes | play along: a second SID of their own (fm1-sid's model) over the tune, with the SID synth's instrument, knobs and octave (pick them in the synth: HOME); the pitch and mod wheels and CC 70-73 too |
 | **EDIT** | the SID engine: reSID 0.16 (default) or fm1-sid's own model |
 | **FX** | the effects page (below); **FX** again goes back |
-| **HOME** | the SID synth (and back); held 5 s: USB mode (for installers) |
+| **HOME** | a short press: the SID synth (and back); held 1.5 s: fm1-dock's list of synths |
 | **MASTER** | the volume |
 | **SEQ** | the GoatTracker editor on the song that plays ([below](#the-goattracker-editor)) |
 
@@ -176,26 +176,21 @@ What plays:
 
 ### USB-MIDI
 
-Plugged into a computer, the FM-1 shows up as a USB-MIDI device called **FM-1 SID** (class
-compliant: no driver on macOS, Windows, Linux, iOS). A `USB` in green on the player's top line
-says a computer has it.
+Plugged into a computer, the FM-1 shows up as fm1-dock's USB-MIDI device (class compliant: no driver on macOS,
+Windows, Linux, iOS). A `USB` in green on the player's top line says a computer has it.
 
 - **Notes** play the SID synth (in the synth mode: the polyphonic synth, or with the sequencer's
   page up the selected track; with REC on they are recorded as the keys are) and the editor
   (test notes on the cursor's channel; on PATTERNS with REC on they are written, as the keys
   write). A MIDI note plays at its own pitch, whatever the octave.
 - **Program change** N picks tune N+1 in the player.
-- **Installers** find it and install through it (Felucca's update code: their handshake and
-  upgrade command `F0 22 24 35 7F F7`), the web installer and Felucca's `tools/fm1_install.py`.
-- **The chip's update mode**: Felucca's "soft key" SysEx `F0 22 24 35 7D F7` restarts the FM-1
-  into it, as holding OCT− and OCT+ does. From Python with mido:
-  `python3 -c "import mido; mido.open_output('FM-1 SID').send(mido.Message('sysex', data=[0x22, 0x24, 0x35, 0x7D]))"`
-  (the port's name can differ a little, e.g. `FM-1 SID MIDI 1`: `mido.get_output_names()`).
+- **Tunes and songs**: **Play on my FM-1** on the [FM-1 SID page](https://joakimeriksson.github.io/fm1-emu/fm1-sid/)
+  sends a .sid into FM-1 SID's memory, and its **On my FM-1** tab lists, plays, downloads, saves and deletes the
+  songs in its slots (fm1-dock's SysEx; `tools/dock.py send` and `bank-get` from fm1-dock's tree do the same).
+- **Installers** reach fm1-dock while FM-1 SID plays: fm1-dock owns USB, its updates and its rescue (**OCT−** held
+  while switching on).
 
-Not yet: songs in and out over SysEx, USB audio, MIDI out, and the TRS MIDI jack. The USB code
-is Felucca's own driver and update code, which run on real FM-1s; in FM-1 SID they work in the
-emulator (`fm1-live --usb`), but on the one real FM-1 tried so far the installers got no answer
-(see [above](#summary)): if that happens, hold HOME 5 s for USB mode.
+Not yet: USB audio, MIDI out, and the TRS MIDI jack.
 
 ### Your own tunes on the FM-1
 
@@ -210,7 +205,7 @@ dock/build_solo.sh Commando.sid Wizball.sid:7 Dojo.sng      # -> build/solo/fm1-
 
 - `:N` picks the song in a .sid (from 1), or the subtune in a .sng (from 1). Without it: the tune's own start
   song, the song's first subtune. List a file twice for two of its songs.
-- About 64 KiB of tunes fit in the module beside its code (a .sid is 2-20 KB, a GoatTracker song 1-20 KB); its own
+- About 57 KB of tunes fit in the module beside its code (a .sid is 2-20 KB, a GoatTracker song 1-20 KB); its own
   firmware takes more. Each file is checked first; one the FM-1 would not play is named, with the reason.
 
 Deploy the module or install the package as above. A tune you only want to hear needs none of this: **Play on my
@@ -231,8 +226,9 @@ instrument's own) and CC 123 stops every note.
 
 ### On an SMK-37
 
-FM-1 SID runs on the M-Vave SMK-37 too, as an fm1-dock module (fm1-dock's page adds it; it needs about 215 KiB in
-one of the SMK-37's two module areas). Its controls are the FM-1's under fm1-dock's names
+FM-1 SID runs on the M-Vave SMK-37 too, as an fm1-dock module (fm1-dock 0.8.1 or later; fm1-dock's page adds it). It
+needs about 270 KiB in one piece of the SMK-37's add-on flash, so it may not fit beside another big module:
+`dock.py modules` shows the largest free gap. Its controls are the FM-1's under fm1-dock's names
 ([SMK37.md](https://github.com/joakimeriksson/fm1-dock/blob/main/SMK37.md)):
 
 | FM-1 SID says | SMK-37 | | FM-1 SID says | SMK-37 |
@@ -450,9 +446,11 @@ each (`>` marks the song's own slot).
 
 **Saving**: **SAVE** on any other page saves into the song's own slot, or the first free one.
 The sound stops for a moment while it is written. Saved songs stay when the FM-1 is off and
-appear in the player after the package's tunes, where **SEQ** opens them again. The 16 slots
-share about 290 KB of flash. **Installing a package again can wipe the saved songs**, and
-there is no way yet to copy them to a computer.
+appear in the player after the package's tunes, where **SEQ** opens them again. They live in
+fm1-dock's preset banks, which every synth on the unit shares: a song takes one to three banks (8 KB each, so
+at most about 24 KB), and a few songs fit. They stay when FM-1 SID is removed or updated. To keep a copy on
+a computer, use the **On my FM-1** tab on the [FM-1 SID page](https://joakimeriksson.github.io/fm1-emu/fm1-sid/)
+(download), or `tools/dock.py bank-get` in fm1-dock's tree.
 
 #### Your first chiptune, step by step
 
@@ -569,8 +567,8 @@ steps to it), and **SEQ** there opens it again.
 - **"the flash store is full"**: delete a slot on the SONG page.
 - **Up / down does nothing on PATTERNS**: the song plays and the cursor follows it; stop it
   with **PLAY**.
-- **Back to another firmware**: run its installer. If it does not find FM-1 SID, hold HOME for
-  5 seconds (USB mode) and run it again.
+- **Back to another firmware**: run its installer. If it does not find the FM-1, switch it on with **OCT−** held
+  (fm1-dock's USB rescue) and run it again.
 
 ## Short answer
 
@@ -725,8 +723,8 @@ chip drawn on the LCD.
   buttons light while held; PLAY, REC, FX and SEQ also while playing, recording, on the FX page,
   in the editor; SCL / ENV / LFO the sequencer's track, LFO a muted channel in the editor. Every
   other button and key that does something on the page glows dim (Felucca's glow,
-  `fm1_led_dim`, ~1/30 of lit), so the black FM-1's panel can be found in the dark. HOME held 5 s (or at power-on): USB mode (below). OCT− and OCT+ held 3 s: the
-  chip's update mode.
+  `fm1_led_dim`, ~1/30 of lit), so the black FM-1's panel can be found in the dark. In the standalone builds (not fm1-dock): HOME held 5 s (or at power-on): USB mode (below); OCT− and OCT+ held 3 s:
+  the chip's update mode.
 - **Effects** (`firmware/fx.c`, after Felucca's `src/fx.c`, GPL-3.0-only): a stereo chorus (two
   taps swinging against each other), a tempo delay whose right side answers 1.5 times later
   (1/16, 1/8, dotted 1/8 or 1/4 of the tempo, at most 0.49 s; low-passed repeats) and Felucca's
