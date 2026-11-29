@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The SID player as an FM-1 update package (.fwsc), installable the way community firmwares
 are and bootable by the emulator's page (../web):
-    tools/fwsc.py [OUT.fwsc]       (default web/sidplayer.fwsc)
+    tools/fwsc.py [OUT.fwsc]       (default build/fw/sidplayer.fwsc)
     tools/fwsc.py OUT.fwsc [--first N] [--own] [--chip 6581|8580] [--synth] TUNE[:SONG] ...
-The app is web/sidplayer.bin (firmware/build.sh: the firmware without a tune pack) plus a tune
+The app is build/fw/sidplayer_base.bin (firmware/build.sh: the firmware without a tune pack) plus a tune
 pack (tools/sidpack.py). Without tunes the pack is its own tune (web/house.sid) and starts it in
 the synth mode: an FM-1 that boots it is a synth, silent until a key is played; HOME switches to
 the player and the tune. With tunes it starts in the player on the first (--synth: the synth),
@@ -44,7 +44,7 @@ def main():
     ap.add_argument("--synth", action="store_true", help="start in the synth mode (the default without tunes)")
     a = ap.parse_args()
     specs = [str(CWD / t) for t in a.tunes]     # (absolute: the cwd is Felucca's from here on)
-    out = ROOT / "web" / "sidplayer.fwsc"
+    out = ROOT / "build" / "fw" / "sidplayer.fwsc"   # (web/sidplayer.fwsc is dock/build_solo.sh's: FM-1 SID on fm1-dock)
     if specs and specs[0].endswith(".fwsc"):
         out = Path(specs.pop(0))
     if specs:
@@ -53,7 +53,7 @@ def main():
             raise SystemExit(f"--first {a.first}: there are {len(tunes)} entries")
     else:
         tunes, flags = [((ROOT / "web" / "house.sid").read_bytes(), 0)], SYNTH
-    base = ROOT / "build" / "dfw" / "sidplayer_base.bin" if os.environ.get("FM1SID_DINGHY") else ROOT / "web" / "sidplayer.bin"
+    base = ROOT / "build" / "dfw" / "sidplayer_base.bin" if os.environ.get("FM1SID_DINGHY") else ROOT / "build" / "fw" / "sidplayer_base.bin"
     app = base.read_bytes() + sidpack.pack(tunes, a.first, flags)   # (FM1SID_DINGHY=1: the Dinghy build)
     if len(app) > 0x8DFBC:
         raise SystemExit(f"{len(app)} bytes: more than the app slot (581564); fewer or shorter tunes")

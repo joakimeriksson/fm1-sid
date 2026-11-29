@@ -246,6 +246,57 @@ int gt2_patt_del(gt2_t *g, uint32_t p, uint32_t row)
     return row == len && len > 1 ? gt2_patt_len(g, p, len - 1u) : -1;
 }
 
+/* pattern p made rows rows long, from rows * 4 bytes (a copy taken with gt2_pat) */
+int gt2_patt_put(gt2_t *g, uint32_t p, const uint8_t *src, uint32_t rows)
+{
+    uint32_t i;
+    uint8_t *b;
+    if (p >= GT2_MAX_PATT || gt2_patt_len(g, p, rows))
+        return -1;
+    b = (uint8_t *)g->patt[p];
+    for (i = 0; i < rows * 4u; i++)
+        b[i] = src[i];
+    clip_play(g, p);
+    return 0;
+}
+
+/* pattern dst a copy of pattern src (dst is made to its length first: src may move, the index
+ * follows it, so it is read after) */
+int gt2_patt_dup(gt2_t *g, uint32_t dst, uint32_t src)
+{
+    uint32_t i, n;
+    uint8_t *b;
+    if (dst >= GT2_MAX_PATT || src >= GT2_MAX_PATT)
+        return -1;
+    if (dst == src)
+        return 0;
+    if (gt2_patt_len(g, dst, g->pattlen[src]))
+        return -1;
+    b = (uint8_t *)g->patt[dst];
+    n = g->pattlen[src] * 4u;
+    for (i = 0; i < n; i++)
+        b[i] = gt2_pat(g, src, i);
+    clip_play(g, dst);
+    return 0;
+}
+
+/* the first pattern from from on that no order list plays and that is still cleared; -1: none */
+int gt2_patt_unused(const gt2_t *g, uint32_t from)
+{
+    uint32_t used[(GT2_MAX_PATT + 31) / 32] = {0}, p, s, c, i;
+    for (s = 0; s < GT2_MAX_SONGS; s++)
+        for (c = 0; c < 3; c++)
+            for (i = 0; i < g->songlen[s][c]; i++) {
+                uint8_t v = gt2_ord(g, s, c, i);
+                if (v < GT2_MAX_PATT)
+                    used[v / 32u] |= 1u << (v % 32u);
+            }
+    for (p = from; p < GT2_MAX_PATT; p++)
+        if (!(used[p / 32u] >> (p % 32u) & 1u) && (!g->patt[p] || cleared(g, p)))
+            return (int)p;
+    return -1;
+}
+
 /* ------------------------------------------------------------------------ order lists --- */
 /* song s's three lists in the pool (a subtune the song has not got: each just its end) */
 static int ord_w(gt2_t *g, uint32_t s)
@@ -392,6 +443,117 @@ void gt2_tbl_del(gt2_t *g, int t, int pos)
         g->rtable[t][c] = g->rtable[t][c + 1];
     }
     g->ltable[t][GT2_TABLELEN - 1] = g->rtable[t][GT2_TABLELEN - 1] = 0;
+}
+
+/* ----------------------------------------------------------------------------- sounds --- */
+/* Ready-made instruments: an envelope and a short program per table. Each program's FF jumps
+ * count from its own first row (1); loading one puts it where the same rows already are in the
+ * song's table, else after the table's last used row, and the jumps and the instrument's
+ * pointers follow. Loaded in order into a new song (gt2_new_kit), the first six are the user
+ * guide's first chiptune, row for row. */
+typedef struct {
+    const char *name;
+    uint8_t ad, sr, vibdelay;
+    uint8_t n[4];                          /* rows per table: wave, pulse, filter, speed */
+    uint8_t row[4][6][2];
+} gt2_snd_t;
+
+#define PWM {0x87, 0x40}, {0x30, 0x08}, {0x30, 0xf8}, {0xff, 0x02}
+#define HELD(w) {w, 0x00}, {0x0f, 0x80}, {0xff, 0x02}
+static const gt2_snd_t SND[] = {
+    {"Bass", 0x08, 0x48, 0, {3, 4, 0, 0}, {{HELD(0x41)}, {PWM}}},
+    {"Lead", 0x09, 0xa8, 8, {3, 4, 0, 1}, {{HELD(0x41)}, {PWM}, {{0}}, {{0x08, 0x18}}}},
+    {"Chord minor", 0x09, 0xa8, 0, {5, 4, 0, 0},
+     {{{0x41, 0x00}, {0x41, 0x03}, {0x41, 0x07}, {0x41, 0x0c}, {0xff, 0x01}}, {PWM}}},
+    {"Kick", 0x00, 0x88, 0, {5, 0, 0, 0},
+     {{{0x81, 0xa8}, {0x11, 0x9f}, {0x11, 0x9a}, {0x11, 0x96}, {0xff, 0x00}}}},
+    {"Snare", 0x00, 0x9a, 0, {5, 0, 0, 0},
+     {{{0x81, 0xbe}, {0x81, 0xba}, {0x81, 0xb6}, {0x81, 0xb2}, {0xff, 0x00}}}},
+    {"Hihat", 0x00, 0x56, 0, {3, 0, 0, 0}, {{{0x81, 0xd4}, {0x81, 0xd0}, {0xff, 0x00}}}},
+    {"Chord major", 0x09, 0xa8, 0, {5, 4, 0, 0},
+     {{{0x41, 0x00}, {0x41, 0x04}, {0x41, 0x07}, {0x41, 0x0c}, {0xff, 0x01}}, {PWM}}},
+    {"Filter bass ch1", 0x08, 0x48, 0, {3, 0, 5, 0},   /* (the filter is the chip's: channel 1's) */
+     {{HELD(0x21)}, {{0}}, {{0x90, 0xf1}, {0x00, 0x20}, {0x1e, 0x03}, {0x1e, 0xfd}, {0xff, 0x03}}}},
+    {"Triangle lead", 0x09, 0xa8, 8, {3, 0, 0, 1}, {{HELD(0x11)}, {{0}}, {{0}}, {{0x08, 0x18}}}},
+    {"Saw lead", 0x09, 0xa8, 8, {3, 0, 0, 1}, {{HELD(0x21)}, {{0}}, {{0}}, {{0x08, 0x18}}}},
+    {"Octave arp", 0x09, 0xa8, 0, {3, 4, 0, 0}, {{{0x41, 0x00}, {0x41, 0x0c}, {0xff, 0x01}}, {PWM}}},
+    {"Open hihat", 0x08, 0x00, 0, {3, 0, 0, 0}, {{{0x81, 0xd4}, {0x81, 0xd0}, {0xff, 0x00}}}},
+    {"Tom", 0x00, 0x99, 0, {6, 0, 0, 0},
+     {{{0x81, 0xb0}, {0x11, 0xa8}, {0x11, 0xa6}, {0x11, 0xa4}, {0x11, 0xa2}, {0xff, 0x00}}}},
+    {"Slow saw pad", 0x88, 0xa9, 0, {3, 0, 0, 0}, {{HELD(0x21)}}},
+};
+#define NSND (sizeof SND / sizeof SND[0])
+
+uint32_t gt2_sounds(void) { return NSND; }
+const char *gt2_sound_name(uint32_t i) { return i < NSND ? SND[i].name : ""; }
+
+/* row r of table t of sound s, its jump placed at base (0-based: the row before its first) */
+static void snd_row(const gt2_snd_t *s, int t, uint32_t r, uint32_t base, uint8_t *l, uint8_t *rt)
+{
+    *l = s->row[t][r][0];
+    *rt = s->row[t][r][1];
+    if (*l == 0xff && *rt && t != GT2_STBL)
+        *rt = (uint8_t)(*rt + base);
+}
+
+/* where table t takes sound s's program (0-based base: its first row is base + 1); -1: no room */
+static int snd_place(const gt2_t *g, const gt2_snd_t *s, int t)
+{
+    uint32_t n = s->n[t], b, r, end = 0;
+    uint8_t l, rt;
+    for (r = 0; r < GT2_TABLELEN; r++)
+        if (g->ltable[t][r] | g->rtable[t][r])
+            end = r + 1u;
+    for (b = 0; b + n <= end; b++) {       /* the same rows already there */
+        for (r = 0; r < n; r++) {
+            snd_row(s, t, r, b, &l, &rt);
+            if (g->ltable[t][b + r] != l || g->rtable[t][b + r] != rt)
+                break;
+        }
+        if (r == n)
+            return (int)b;
+    }
+    return end + n <= GT2_TABLELEN ? (int)end : -1;
+}
+
+int gt2_sound(gt2_t *g, uint32_t ins, uint32_t snd)
+{
+    const gt2_snd_t *s;
+    gt2_ins_t *n;
+    int base[4], t;
+    uint32_t r;
+    if (snd >= NSND || ins < 1 || ins >= GT2_MAX_INSTR)
+        return -1;
+    s = &SND[snd];
+    for (t = 0; t < 4; t++)                /* room in every table first: all or nothing */
+        if (s->n[t] && (base[t] = snd_place(g, s, t)) < 0)
+            return -1;
+    n = &g->instr[ins];
+    n->ad = s->ad;
+    n->sr = s->sr;
+    n->vibdelay = s->vibdelay;
+    n->gatetimer = 2;                      /* ginstr.c clearinstr() at 1x */
+    n->firstwave = 0x9;
+    for (t = 0; t < 4; t++) {
+        n->ptr[t] = s->n[t] ? (uint8_t)(base[t] + 1) : 0;
+        for (r = 0; r < s->n[t]; r++)
+            snd_row(s, t, r, (uint32_t)base[t], &g->ltable[t][base[t] + r], &g->rtable[t][base[t] + r]);
+    }
+    for (r = 0; r < 16; r++)
+        n->name[r] = 0;
+    for (r = 0; r < 16 && s->name[r]; r++)
+        n->name[r] = s->name[r];
+    return 0;
+}
+
+int gt2_new_kit(gt2_t *g, uint8_t *pool, uint32_t size, psid_write_fn wr, void *user)
+{
+    uint32_t i;
+    if (gt2_new(g, pool, size, wr, user))
+        return -1;
+    for (i = 0; i < NSND; i++)
+        gt2_sound(g, i + 1u, i);
+    return 0;
 }
 
 /* ------------------------------------------------------------------------------- .sng --- */

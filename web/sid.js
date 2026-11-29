@@ -7,6 +7,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { buildPack, bootImage, tuneInfo } from "./pack.js";
 import { FM1Link, dinFrames, sendable, isFm1Port, listen } from "./fm1link.js";
+import { DockLink } from "./docklink.js";
+import { listSlots, fetchSlot, saveSlot, eraseSlot, MAX_SONG } from "./songs.js";
 
 const HVSC = "https://www.hvsc.c64.org/download/C64Music/";
 const MHZ = 240;                       // the FM-1's clock; idle time is skipped, not emulated
@@ -560,6 +562,7 @@ const sendState = (t) => { $("send-state").textContent = t; };
 async function sendToFm1() {
   const e = current();
   if (!e?.bytes) return;
+  if (isSng(e.bytes)) { sendState("a GoatTracker song goes into a song slot: the On my FM-1 tab, Save"); pickTab($("tab-device")); return; }
   const bad = sendable(e.bytes);
   if (bad) { sendState(bad); return; }
   const song = e.song || 0, what = `${e.title}${song ? ` (song ${song})` : ""}`, b = $("send-fm1");
@@ -604,6 +607,104 @@ async function sendToFm1() {
     b.disabled = false;
   }
 }
+
+// ---- FM-1 SID's song slots on a real FM-1 or SMK-37 (songs.js: fm1-dock's banks, the slots firmware/store.c keeps):
+// listed, played here, downloaded, deleted, and the GoatTracker song playing here saved into one
+let dock = null, devBusy = false;
+const devState = (t) => { $("dev-state").textContent = t; };
+const isSng = (b) => b && b.length > 4 && b[0] === 0x47 && b[1] === 0x54 && b[2] === 0x53;   // "GTS"
+const kb = (n) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
+async function devLink() {
+  if (dock) return dock;
+  if (!navigator.requestMIDIAccess) throw new Error("this browser has no Web MIDI with SysEx (Chrome and Edge do)");
+  devState("asking Chrome for MIDI with SysEx…");
+  const access = await midiAccess();
+  const ports = DockLink.candidates(access);
+  const port = ports.find((p) => sendPort && p.name.toLowerCase().includes(sendPort.toLowerCase())) ||
+    ports.find((p) => isFm1Port(p.name));
+  if (!port) throw new Error(`no FM-1 among the MIDI ports (${ports.map((p) => p.name).join(", ") || "none"}): plug it in`);
+  const d = await DockLink.open(port, (fn) => listen(port.input, "docklink", fn));
+  try { await d.hello(); } catch { d.close(); throw new Error(`${port.name} does not answer: is fm1-dock running on it?`); }
+  const info = await d.info();
+  d.label = info ? `${info.board}, fm1-dock ${info.version}` : port.name;
+  return (dock = d);
+}
+// one device action at a time: what it says when done, or why not
+async function devRun(what, fn) {
+  if (devBusy) return;
+  devBusy = true;
+  devState(`${what}…`);
+  try {
+    const l = await devLink();
+    devState((await fn(l)) || `connected: ${l.label}`);
+  } catch (err) {
+    console.warn("FM-1 SID:", what, err);
+    if (/does not answer|no answer/.test(err.message)) { dock?.close(); dock = null; }
+    devState(`${what}: ${err.message}`);
+  } finally {
+    devBusy = false;
+  }
+}
+async function showSlots(l) {
+  const { slots, free } = await listSlots(l);
+  const playing = current(), song = playing?.bytes && isSng(playing.bytes) ? playing : null;
+  $("slots").replaceChildren(...slots.map((s) => {
+    const li = el("li", `slot${s.empty ? " empty" : ""}`);
+    const t = el("span", "t", s.empty ? "empty" : s.name || "(no name)");
+    if (!s.empty) t.append(el("small", null, kb(s.len)));
+    const acts = el("span", "acts");
+    const btn = (label, title, fn) => {
+      const b = el("button", "btn", label);
+      b.type = "button";
+      b.title = title;
+      b.addEventListener("click", fn);
+      acts.append(b);
+    };
+    if (!s.empty) {
+      btn("Play here", "this song on the FM-1 on this page", () => devRun(`reading slot ${s.slot}`, async (l) => {
+        const bytes = await fetchSlot(l, s.slot);
+        const src = `fm1slot:${s.slot}:${s.seq}`;
+        bytesOf.set(src, bytes);
+        const info = tuneInfo(bytes);
+        await add({ src, song: 0, songs: info?.songs, title: info?.title || s.name || `Slot ${s.slot}`, author: info?.author,
+          length: null, group: "file", note: `slot ${s.slot} of your FM-1` });
+        showList();
+        return `playing slot ${s.slot} here: ${s.name || "(no name)"}`;
+      }));
+      btn("Download", "the song as a GoatTracker 2 .sng file", () => devRun(`reading slot ${s.slot}`, async (l) => {
+        const bytes = await fetchSlot(l, s.slot);
+        const a = el("a");
+        a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+        a.download = `${(s.name || `slot${s.slot}`).trim().replace(/[^\w-]+/g, "_")}.sng`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        return `downloaded slot ${s.slot} (${kb(bytes.length)})`;
+      }));
+    }
+    if (song) {
+      btn(s.empty ? "Save here" : "Save over", `${song.title}, the song playing on this page, into this slot`, () => {
+        if (!s.empty && !confirm(`Replace "${s.name}" in slot ${s.slot} on your FM-1 with "${song.title}"?`)) return;
+        devRun(`saving ${song.title} into slot ${s.slot}`, async (l) => {
+          if (song.bytes.length > MAX_SONG) throw new Error(`${kb(song.bytes.length)}: a slot holds ${kb(MAX_SONG)}`);
+          await saveSlot(l, s.slot, song.bytes);
+          await showSlots(l);
+          return `saved in slot ${s.slot}: FM-1 SID lists it after its tunes`;
+        });
+      });
+    }
+    if (!s.empty) {
+      btn("Delete", "remove this song from your FM-1", () => {
+        if (!confirm(`Delete "${s.name}" (slot ${s.slot}) from your FM-1?`)) return;
+        devRun(`deleting slot ${s.slot}`, async (l) => { await eraseSlot(l, s.slot); await showSlots(l); return `slot ${s.slot} deleted`; });
+      });
+    }
+    li.append(el("span", "n", s.slot.toString(16).toUpperCase()), t, acts);
+    return li;
+  }));
+  return `connected: ${l.label} · ${free} free bank${free === 1 ? "" : "s"} (8 KB each)` +
+    (song ? "" : " · play a GoatTracker song here to save it");
+}
+$("dev-connect").addEventListener("click", () => devRun("connecting", showSlots));
 
 function toast(t) {
   const e = $("toast");
@@ -838,6 +939,7 @@ function pickTab(t) {
     x.tabIndex = on ? 0 : -1;
     $(x.getAttribute("aria-controls")).hidden = !on;
   }
+  if (t.id === "tab-device" && dock && !devBusy) devRun("reading the slots", showSlots);
   if (t.id === "tab-hvsc") loadIndex().catch((err) => { $("search").placeholder = `HVSC index: ${err.message}`; });
 }
 for (const t of tabs) {

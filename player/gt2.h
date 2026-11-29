@@ -130,6 +130,11 @@ uint8_t *gt2_patt_w(gt2_t *g, uint32_t p);
 int gt2_patt_len(gt2_t *g, uint32_t p, uint32_t rows);          /* 1..128 rows */
 int gt2_patt_ins(gt2_t *g, uint32_t p, uint32_t row);           /* a rest in, the last row out */
 int gt2_patt_del(gt2_t *g, uint32_t p, uint32_t row);           /* out, a rest at the end */
+/* pattern p as rows rows from rows * 4 bytes; pattern dst a copy of src; the first pattern from
+ * from on that no order list plays and that is still cleared (-1: none) */
+int gt2_patt_put(gt2_t *g, uint32_t p, const uint8_t *src, uint32_t rows);
+int gt2_patt_dup(gt2_t *g, uint32_t dst, uint32_t src);
+int gt2_patt_unused(const gt2_t *g, uint32_t from);
 /* order list entries (song 0-based): set, insert, delete (the restart follows as GoatTracker's
  * does), and the restart position */
 int gt2_ord_set(gt2_t *g, uint32_t song, uint32_t c, uint32_t pos, uint8_t v);
@@ -141,6 +146,13 @@ int gt2_ord_restart(gt2_t *g, uint32_t song, uint32_t c, uint8_t pos);
 void gt2_tbl_ins(gt2_t *g, int t, int pos);
 void gt2_tbl_del(gt2_t *g, int t, int pos);
 uint32_t gt2_free(const gt2_t *g);                               /* pool bytes left */
+/* ready-made sounds: how many, their names, and one loaded into instrument ins (its table rows
+ * where the same rows already are, else after each table's last used row; -1: a table is full,
+ * nothing changed); a new song with all of them in instruments 1.. (the user guide's kit) */
+uint32_t gt2_sounds(void);
+const char *gt2_sound_name(uint32_t i);
+int gt2_sound(gt2_t *g, uint32_t ins, uint32_t snd);
+int gt2_new_kit(gt2_t *g, uint8_t *pool, uint32_t size, psid_write_fn wr, void *user);
 /* the song as a GTS5 .sng (gsong.c savesong); its length, 0 when it does not fit in max */
 uint32_t gt2_save(const gt2_t *g, uint8_t *out, uint32_t max);
 /* the same a byte at a time to put (0: only its length) */

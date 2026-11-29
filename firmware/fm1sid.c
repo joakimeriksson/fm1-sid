@@ -85,6 +85,7 @@ static const uint8_t *tune_ptr[MAXTUNES];
 static uint32_t tune_len[MAXTUNES], tune_song[MAXTUNES], ntunes, first_tune, pack_flags;
 static int8_t tune_slot[MAXTUNES];          /* a song saved in flash: its slot (the pack's: -1) */
 static uint32_t npack, pack_end;            /* the pack's entries; where the image and pack end */
+static uint8_t own_only;                    /* no pack: the list's one entry is the own tune (list_store) */
 
 static uint32_t rd32(const uint8_t *b) { return b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24; }
 
@@ -115,6 +116,7 @@ static void load_pack(void)
         if ((uint32_t)_pack + 16u + 12u * n > pack_end)
             pack_end = (uint32_t)_pack + 16u + 12u * n;
     }
+    own_only = !ntunes;
     if (!ntunes) {
         tune_ptr[0] = HOUSE;
         tune_len[0] = sizeof HOUSE;
@@ -171,12 +173,34 @@ static uint32_t cur_song, song_req;         /* the subtune playing; one ALGORITH
  * patch, and 3 the polyphonic synth on all three voices (the keys while the tracks are idle). */
 static volatile uint8_t mode;               /* 0 the tune player, 1 the synth */
 static sidsyn_t inst[4];
+/* the player's own synth, to play along with a tune: a SID of its own (src/sid.c, the own model), mixed over
+ * the tune's; the synth's patch, knobs and octave. Keys and MIDI notes in the player go to it (jam_cmd: the main
+ * loop asks, the audio interrupt does). It is the synth's polyphonic instance, idle in the player (start_synth
+ * makes it the synth's again; the RAM of a module is short) */
+#define jam inst[POLY]
+enum { JAM_ON, JAM_OFF, JAM_ALLOFF, JAM_PATCH };
+#define NJAM 32u
+static struct { uint8_t op, note; } jamq[NJAM];
+static volatile uint32_t jam_head, jam_tail;
+static uint32_t jam_quiet = ~0u;            /* (ISR) samples since the last note let go: rendered until 3 s */
+static uint32_t jam_n;                      /* (ISR) notes down */
+static uint32_t jam_held;                   /* (main loop) the note keys down */
+static uint8_t jam_note[27];
+static void jam_cmd(uint32_t op, uint32_t note)
+{
+    uint32_t h = jam_head;
+    if (h - jam_tail >= NJAM)
+        return;
+    jamq[h % NJAM].op = (uint8_t)op;
+    jamq[h % NJAM].note = (uint8_t)note;
+    jam_head = h + 1;
+}
 #define POLY 3u
 static uint32_t patch;                      /* the polyphonic synth's SID_PATCHES index */
 static int32_t octave;                      /* -2..2 */
 static int32_t knob[4];                     /* its knobs: cutoff offset, resonance, attack, release */
 static uint8_t key_note[27];                /* the note each held key started */
-enum { CMD_ON, CMD_OFF, CMD_PATCH, CMD_ALLOFF, CMD_PARTS, CMD_SEQ };
+enum { CMD_ON, CMD_OFF, CMD_PATCH, CMD_ALLOFF, CMD_PARTS, CMD_SEQ, CMD_BEND, CMD_MOD };
 typedef struct { uint8_t op, arg, tgt; } cmd_t;
 #define NCMD 64u
 static cmd_t cmdq[NCMD];
@@ -216,7 +240,15 @@ static uint8_t key_tgt[27];                 /* the instance each held key plays 
 static void list_store(void)
 {
     uint32_t i, len;
-    ntunes = npack;
+    /* (with no pack the own tune stands in only while no song is saved: the songs are the list) */
+    for (i = 0; own_only && i < ST_SLOTS && !st_song(i, 0, 0); i++) ;
+    ntunes = own_only && i < ST_SLOTS ? 0u : npack;
+    if (own_only && ntunes) {               /* (no song: the own tune back, a song may have had its place) */
+        tune_ptr[0] = HOUSE;
+        tune_len[0] = sizeof HOUSE;
+        tune_song[0] = 0;
+        tune_slot[0] = -1;
+    }
     for (i = 0; i < ST_SLOTS && ntunes < MAXTUNES; i++) {
         if (!(len = st_song(i, 0, 0)))
             continue;
@@ -450,6 +482,13 @@ static void syn_step(void)
                 load_patch(POLY);
             }
             parts = c->arg;
+        } else if (c->op == CMD_BEND || c->op == CMD_MOD) {   /* the wheels: every instance */
+            for (i = 0; i < sizeof inst / sizeof inst[0]; i++) {
+                if (c->op == CMD_BEND)
+                    inst[i].bend = ((int32_t)c->arg - 128) * 4;   /* (128 the middle; +-2 semitones, Q8) */
+                else
+                    inst[i].modw = c->arg;
+            }
         } else if (c->op == CMD_SEQ) {
             seq_on = c->arg;
             if (c->arg) {
@@ -528,9 +567,10 @@ static void render_resid(short *out)
     }
 }
 
+static int32_t mixbuf[BLK];                 /* (ISR) render_own's, then jam_block's */
 static void render_own(short *out)
 {
-    static int32_t tmp[BLK];
+    int32_t *tmp = mixbuf;
     uint32_t got = 0, i;
     while (got < BLK) {
         uint32_t t = ev_tail, k = BLK - got;
@@ -560,6 +600,46 @@ static void render_own(short *out)
     }
 }
 
+/* (ISR) the player's synth: its notes in, then a block of it over the tune's (while a note sounds, and 3 s
+ * after the last one let go) */
+static void jam_block(short *s)
+{
+    int32_t *tmp = mixbuf;
+    uint32_t t, i;
+    while ((t = jam_tail) != jam_head) {
+        uint32_t op = jamq[t % NJAM].op, nt = jamq[t % NJAM].note;
+        if (op == JAM_ON) {
+            sidsyn_note_on(&jam, nt);
+            jam_n++;
+        } else if (op == JAM_OFF) {
+            sidsyn_note_off(&jam, nt);
+            if (jam_n) jam_n--;
+        } else if (op == JAM_ALLOFF) {
+            sidsyn_all_off(&jam);
+            jam_n = 0;
+        } else {                            /* JAM_PATCH: the synth's patch and knobs, the chip */
+            int32_t bend = jam.bend;
+            uint8_t modw = jam.modw;
+            sidsyn_init(&jam, 1, model ? SID_8580 : SID_6581, FS_HZ);
+            sidsyn_set_patch(&jam, &SID_PATCHES[patch]);
+            apply_knobs(&jam, &SID_PATCHES[patch], knob);
+            jam.bend = bend;
+            jam.modw = modw;
+        }
+        jam_tail = t + 1;
+    }
+    if (jam_n)
+        jam_quiet = 0;
+    if (jam_quiet > 3u * FS_HZ)
+        return;
+    jam_quiet += BLK;
+    sidsyn_render(&jam, tmp, BLK);
+    for (i = 0; i < BLK; i++) {
+        int32_t v = s[i] + tmp[i];
+        s[i] = (short)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+}
+
 /* the audio interrupt (Dinghy's ALNK0 handler): n stereo frames, Q15, two blocks of the SID */
 static void app_audio(int32_t *out, uint32_t n)
 {
@@ -577,6 +657,8 @@ static void app_audio(int32_t *out, uint32_t n)
             for (i = 0; i < BLK; i++)
                 s[i] = 0;
         }
+        if (!mode && !trk)
+            jam_block(s);
         fx_block(s, out + 2u * b, BLK);
         for (i = 1; i < BLK; i += 2u)
             scope[scope_w++ & 511u] = s[i];
@@ -1220,6 +1302,11 @@ static void synth_keys(uint32_t e)
     uint32_t cur = fm1_in.notes, held = syn_held, taps = fm1_input_note_edges() & ~cur & ~held, i, tgt;
     int32_t pre = fm1_enc_take(6), sl = fm1_enc_take(0), al = fm1_enc_take(1);
     uint8_t want;
+    /* an SMK-37's own buttons: FADER BANK / KNOB BANK as SELECT a click forward / back (the sequencer's cursor; off
+     * its page the patch), > / < the next / previous track */
+    sl += (int32_t)(e >> 15 & 1u) - (int32_t)(e >> 14 & 1u);
+    if (e & (1u << 17)) sel = (uint8_t)((sel + 1u) % NTRK);
+    if (e & (1u << 16)) sel = (uint8_t)((sel + NTRK - 1u) % NTRK);
     if (e & (1u << 11))                     /* SEQ: the sequencer's page */
         seq_view = !seq_view;
     if (e & (1u << 12)) {                   /* PLAY: run / stop */
@@ -1351,7 +1438,9 @@ static void leds(void)
 
 /* ------------------------------------------------------------------------ MIDI in --- */
 /* USB-MIDI's notes: the synth (as its keys, at their own pitch) or the editor (firmware/tracker.c);
- * a program change: the player's tune */
+ * a program change: the player's tune. The synth also takes the pitch wheel (+-2 semitones), the mod
+ * wheel (CC 1: vibrato), CC 70..73 as KNOB1..4 (an SMK-37's four faders: cutoff, resonance, attack,
+ * release; the middle of a fader is the patch's own) and CC 123 (all notes off) */
 static uint8_t midi_tgt[128];               /* the synth instance each note plays */
 
 static void midi_note(uint32_t n, int on)
@@ -1366,6 +1455,8 @@ static void midi_note(uint32_t n, int on)
             record(n);
     } else if (mode) {
         syn_cmd(CMD_OFF, n, midi_tgt[n]);
+    } else {                                /* the player: its synth, over the tune */
+        jam_cmd(on ? JAM_ON : JAM_OFF, n);
     }
 }
 
@@ -1380,6 +1471,25 @@ static void midi_in(void)
             midi_note(d1, 0);
         else if (st == 0xC0u && !mode && !trk)
             start(d1 % ntunes, 1);
+        else if (st == 0xE0u) {
+            uint32_t b = (d2 << 7 | d1) >> 6;
+            if (mode) syn_cmd(CMD_BEND, b, 0);
+            jam.bend = ((int32_t)b - 128) * 4;   /* (the player's synth: one word, the interrupt reads it) */
+        } else if (st == 0xB0u && d1 == 1u) {
+            if (mode) syn_cmd(CMD_MOD, d2, 0);
+            jam.modw = (uint8_t)d2;
+        } else if (st == 0xB0u && d1 == 123u) {
+            if (mode) syn_cmd(CMD_ALLOFF, 0, 0);
+            else jam_cmd(JAM_ALLOFF, 0);
+        } else if (st == 0xB0u && d1 >= 70u && d1 <= 73u && !trk) {
+            uint32_t k = d1 - 70u, t = mode && parts_req ? sel : POLY;
+            int32_t *kn = mode && parts_req ? trk_knob[sel] : knob, lim = k ? 15 : 64;
+            kn[k] = ((int32_t)d2 - 64) * lim / 63;
+            if (kn[k] > lim) kn[k] = lim;
+            if (kn[k] < -lim) kn[k] = -lim;
+            if (mode) syn_knobs(t);
+            else apply_knobs(&jam, &SID_PATCHES[patch], knob);
+        }
     }
 }
 
@@ -1431,7 +1541,7 @@ static void rescue_now(void)
 
 /* the app: app_init once, then app_step over and over (Dinghy: app_main, between its platform_poll;
  * fm1-dock's module: from the host's draw(), dock/fm1sid_module.c) */
-static uint32_t last_draw, last_ms, hold, home_t;
+static uint32_t last_draw, last_ms, hold, home_t, home_down;
 
 static void app_init(void)
 {
@@ -1455,7 +1565,30 @@ static void app_step(void)
     if (running)
         played_ms += now - last_ms;
     last_ms = now;
-    e = fm1_input_edges(0);
+    {
+        uint32_t rel;
+        e = fm1_input_edges(&rel);
+        /* HOME acts when let go after a short press (under 1 s): held, it is fm1-dock's picker (1.5 s) or the USB
+         * rescue (5 s), and a press that switched to the synth on the way there would not be undone */
+        if (e & (1u << 8))
+            home_down = now ? now : 1u;
+        e &= ~(1u << 8);
+        if ((rel & (1u << 8)) && home_down && now - home_down < 1000u)
+            e |= 1u << 8;
+        if (rel & (1u << 8))
+            home_down = 0;
+    }
+    {                                   /* into the player (or its chip changed): its synth takes the synth's sound */
+        static uint8_t was_player, jam_model = 0xFFu;
+        uint8_t player = (uint8_t)(!mode && !trk);
+        if (player && (!was_player || jam_model != model)) {
+            jam_held = fm1_in.notes;    /* (keys held across the switch: not notes here) */
+            jam_cmd(JAM_ALLOFF, 0);
+            jam_cmd(JAM_PATCH, 0);
+            jam_model = (uint8_t)model;
+        }
+        was_player = player;
+    }
     if (e & (1u << 8)) {                /* HOME: the player <-> the synth; the editor: leave */
         if (trk) {
             if (!tk_dirty || tk_ask(8, "not saved: HOME again leaves"))
@@ -1486,6 +1619,7 @@ static void app_step(void)
         trk_enter(tune_slot[play_idx]);
     } else {
         step = fm1_enc_take(6) + fm1_enc_take(0);
+        step += (int32_t)(e >> 17 & 1u) - (int32_t)(e >> 16 & 1u);   /* (an SMK-37's > and <) */
         if (e & (1u << 1)) step++;
         if (e & (1u << 0)) step--;
         if (step) {
@@ -1499,6 +1633,19 @@ static void app_step(void)
         }
         if (e & (1u << 12))
             running = !running;
+        {                                   /* the note keys: the player's synth, over the tune */
+            uint32_t cur = fm1_in.notes, taps = fm1_input_note_edges() & ~cur & ~jam_held, k;
+            for (k = 0; k < 27; k++) {
+                uint32_t bit = 1u << k;
+                if ((cur & ~jam_held & bit) || (taps & bit)) {
+                    jam_note[k] = (uint8_t)(53 + (int32_t)k + 12 * octave);
+                    jam_cmd(JAM_ON, jam_note[k]);
+                }
+                if ((jam_held & ~cur & bit) || (taps & bit))
+                    jam_cmd(JAM_OFF, jam_note[k]);
+            }
+            jam_held = cur;
+        }
     }
     if (e & (1u << 6)) {
         engine = !engine;

@@ -9,6 +9,15 @@
 
 static void render(int32_t *out, uint32_t n) { app_audio(out, n); }
 
+/* the MIDI note the key F3 plays now: the synth's octave (the player's synth too), or the editor's
+ * (firmware/tracker.c tk_gt2note: GoatTracker's note + 12 is MIDI's) */
+static int32_t key0_note(void)
+{
+    if (trk)
+        return 53 + 12 * ((int32_t)tk_oct - 4);
+    return 53 + 12 * octave;
+}
+
 static void draw_step(uint32_t full)        /* the host's main loop, often: the app's loop body once */
 {
     if (full) {                             /* (the host drew over the screen: the picker) */
@@ -17,6 +26,12 @@ static void draw_step(uint32_t full)        /* the host's main loop, often: the 
     }
     app_step();
     hbp_leds();
+    /* an SMK-37's outer keys go on from the module's own octave (OCTAVE- / OCTAVE+ are FM-1 SID's: the synth's
+     * and the editor's octave, the player's tune); 0: the host's own */
+    if (HB_HOST_HAS(H, key_base)) {
+        int32_t n = key0_note();
+        H->key_base(n > 0 && n < 128 ? (uint32_t)n : 0u);
+    }
 }
 
 /* the keys go out as MIDI notes as well, as every fm1-dock synth's do (CS-1, Scintilla, OberVave): F3 = 53
@@ -27,7 +42,7 @@ static void ui(uint32_t ev, int32_t arg)
 {
     uint32_t k = HB_EV_ID(ev);
     if (HB_EV_KIND(ev) == HB_EV_KEY_DOWN && k < 27u) {
-        int32_t n = 53 + (int32_t)k + 12 * octave;
+        int32_t n = key0_note() + (int32_t)k;
         key_out[k] = (uint8_t)(n < 0 ? 0 : n > 127 ? 127 : n);
         H->midi_send(0x90u, key_out[k], arg > 0 ? (uint32_t)arg : 100u);
     } else if (HB_EV_KIND(ev) == HB_EV_KEY_UP && k < 27u) {
@@ -55,8 +70,12 @@ static void release(void)
 
 #ifdef HB_F_DATA                            /* (an fm1-dock with MODULE frames: a tune from the computer) */
 static int data(const uint8_t *p, uint32_t n) { return usb_file(p, n); }
-HB_DESC = {HB_ABI, "FM-1 SID", init, release, note, cc, render, ui, draw_step, 0, 0, HB_F_SCREEN | HB_F_PANEL | HB_F_DATA, midi,
-           data};
+/* HB_F_XBTN: an SMK-37's KNOB BANK, FADER BANK, < and > come as buttons 14..17 (tracks, steps; firmware/tracker.c) */
+#ifndef HB_F_XBTN
+#define HB_F_XBTN 0u
+#endif
+HB_DESC = {HB_ABI, "FM-1 SID", init, release, note, cc, render, ui, draw_step, 0, 0,
+           HB_F_SCREEN | HB_F_PANEL | HB_F_DATA | HB_F_XBTN, midi, data};
 #else
 HB_DESC = {HB_ABI, "FM-1 SID", init, release, note, cc, render, ui, draw_step, 0, 0, HB_F_SCREEN | HB_F_PANEL, midi};
 #endif
