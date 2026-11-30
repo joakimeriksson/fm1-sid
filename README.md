@@ -450,7 +450,14 @@ appear in the player after the package's tunes, where **SEQ** opens them again. 
 fm1-dock's preset banks, which every synth on the unit shares: a song takes one to three banks (8 KB each, so
 at most about 24 KB), and a few songs fit. They stay when FM-1 SID is removed or updated. To keep a copy on
 a computer, use the **On my FM-1** tab on the [FM-1 SID page](https://joakimeriksson.github.io/fm1-emu/fm1-sid/)
-(download), or `tools/dock.py bank-get` in fm1-dock's tree.
+(download), or from fm1-dock's tree:
+
+```sh
+uv run --with python-rtmidi tools/dock.py bank-get "FM-1 SID" -o songs.hbk   # in fm1-dock's tree
+python3 tools/sng_export.py songs.hbk out/                                     # here: out/slot00-NAME.sng ...
+```
+
+The .sng files open in GoatTracker 2 and [sid-tracker](https://github.com/joakimeriksson/sid-tracker).
 
 #### Your first chiptune, step by step
 
