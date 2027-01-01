@@ -50,9 +50,21 @@ static void ui(uint32_t ev, int32_t arg)
     }
     hbf_event(ev, arg);
 }
-static void midi(uint32_t st, uint32_t d1, uint32_t d2) { hbf_midi(st, d1, d2); }
-static void note(uint32_t ch, uint32_t key, uint32_t vel) { hbf_midi(0x90u | (ch & 15u), key, vel); }
-static void cc(uint32_t ch, uint32_t num, uint32_t val) { hbf_midi(0xB0u | (ch & 15u), num, val); }
+/* MIDI is played now, not in the main loop's next pass: a whole screen may be drawn before that (HB_F_DRAW_MIDI: the host
+ * hands it over while it sends to the screen too). midi_in draws,
+ * loads and saves nothing but for a program change (a tune), which the host never hands over within a draw */
+static void midi_now(uint32_t st, uint32_t d1, uint32_t d2)
+{
+    static uint8_t in;
+    hbf_midi(st, d1, d2);
+    if (in) return;
+    in = 1;
+    midi_in();
+    in = 0;
+}
+static void midi(uint32_t st, uint32_t d1, uint32_t d2) { midi_now(st, d1, d2); }
+static void note(uint32_t ch, uint32_t key, uint32_t vel) { midi(0x90u | (ch & 15u), key, vel); }
+static void cc(uint32_t ch, uint32_t num, uint32_t val) { midi(0xB0u | (ch & 15u), num, val); }
 
 static int init(const hb_host_t *h)
 {
@@ -68,6 +80,9 @@ static void release(void)
     running = 0;                            /* (the host stops calling render: nothing more to do) */
 }
 
+#ifndef HB_F_DRAW_MIDI
+#define HB_F_DRAW_MIDI 0u                   /* (an older fm1-dock's header) */
+#endif
 #ifdef HB_F_DATA                            /* (an fm1-dock with MODULE frames: a tune from the computer) */
 static int data(const uint8_t *p, uint32_t n) { return usb_file(p, n); }
 /* HB_F_XBTN: an SMK-37's KNOB BANK, FADER BANK, < and > come as buttons 14..17 (tracks, steps; firmware/tracker.c) */
@@ -75,7 +90,7 @@ static int data(const uint8_t *p, uint32_t n) { return usb_file(p, n); }
 #define HB_F_XBTN 0u
 #endif
 HB_DESC = {HB_ABI, "FM-1 SID", init, release, note, cc, render, ui, draw_step, 0, 0,
-           HB_F_SCREEN | HB_F_PANEL | HB_F_DATA | HB_F_XBTN, midi, data};
+           HB_F_SCREEN | HB_F_PANEL | HB_F_DATA | HB_F_XBTN | HB_F_DRAW_MIDI, midi, data};
 #else
-HB_DESC = {HB_ABI, "FM-1 SID", init, release, note, cc, render, ui, draw_step, 0, 0, HB_F_SCREEN | HB_F_PANEL, midi};
+HB_DESC = {HB_ABI, "FM-1 SID", init, release, note, cc, render, ui, draw_step, 0, 0, HB_F_SCREEN | HB_F_PANEL | HB_F_DRAW_MIDI, midi};
 #endif

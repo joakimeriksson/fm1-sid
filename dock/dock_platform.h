@@ -73,6 +73,9 @@ static void fm1_delay_ms(uint32_t n)
     while (H->ms() - t0 < n + 1u)
         ;
 }
+#ifdef HB_F_DRAW_MIDI                      /* (the header that has it has H->breathe) */
+#define APP_BREATHE() hbf_breathe()
+#endif
 static void fm1_wdt_feed(void) {}           /* (the host's) */
 
 static struct { uint32_t up, config, suspended; } usb;   /* (USB is the host's: the header shows none) */

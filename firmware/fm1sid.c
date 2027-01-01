@@ -290,6 +290,10 @@ static void on_write(void *user, uint32_t cycle, uint32_t reg, uint32_t val)
     ev_head = h + 1;
 }
 
+/* within the main loop's long work (a page's drawing, between two calls of a play routine): fm1-dock gives the MIDI that came meanwhile (dock_platform.h) */
+#ifndef APP_BREATHE
+#define APP_BREATHE() ((void)0)
+#endif
 static void generate(void)
 {
     /* behind the sound (a play routine slower than real time, a long stall): on from now, the
@@ -302,6 +306,7 @@ static void generate(void)
      * the main loop its keys and its screen) */
     while (running && !mode && calls++ < 2u && (int32_t)(gen_cyc - play_cyc) < (int32_t)((trk ? 2u : 3u) * PSID_PAL_FRAME) &&
            ev_head - ev_tail < NEV - 600u) {   /* (the editor: 40 ms ahead, its keys heard sooner) */
+        APP_BREATHE();
         call_base = gen_cyc;
         if (gt) {
             gt2_play(G);
@@ -700,6 +705,7 @@ static void lcd_frame(void)
     uint32_t y = 0, k = 0, i;
     while (y < 240u) {
         uint32_t h = 0;
+        APP_BREATHE();
         while (y < 240u && shown_ok && !memcmp(fb + y * 120u, fb_shown + y * 120u, 120u))
             y++;                            /* (rows as shown: skipped) */
         while (y + h < 240u && h < STRIP && (!shown_ok || memcmp(fb + (y + h) * 120u, fb_shown + (y + h) * 120u, 120u)))
@@ -729,10 +735,12 @@ static inline void pset(uint32_t x, uint32_t y, uint32_t c)
 static void fill(int x, int y, int w, int h, uint16_t c)
 {
     int i, j;
-    for (j = y; j < y + h; j++)
+    for (j = y; j < y + h; j++) {
+        APP_BREATHE();
         for (i = x; i < x + w; i++)
             if ((unsigned)i < 240u && (unsigned)j < 240u)
                 pset((uint32_t)i, (uint32_t)j, c);
+    }
 }
 
 static int text(int x, int y, const char *s, uint16_t c)
@@ -743,6 +751,7 @@ static int text(int x, int y, const char *s, uint16_t c)
         int r, b;
         if (ch < 32 || ch > 126)
             ch = '?';
+        APP_BREATHE();
         g = FONT + (ch - 32u) * 12u;
         for (r = 0; r < 12; r++)
             for (b = 0; b < 8; b++)

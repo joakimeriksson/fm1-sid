@@ -192,6 +192,11 @@ Windows, Linux, iOS). A `USB` in green on the player's top line says a computer 
 
 Not yet: USB audio, MIDI out, and the TRS MIDI jack.
 
+Notes on time: fm1-dock hands MIDI over while it draws too, to a module with `HB_F_DRAW_MIDI` (fm1-dock 1.2.1 and later; older
+ones pass the flag over). So `midi()` and all it calls draws, loads and saves nothing, and what must do that waits for the
+draw's end. In an fm1-dock checkout `tests/midi_late_test.py MODULE.dock` says how long a note waits with the screen busy
+(the limit is 8 ms): run it before a release. The rules are in fm1-dock's `docs/RESPONSIVE.md`.
+
 ### Your own tunes on the FM-1
 
 To carry your own .sid tunes and .sng songs in flash (so **PRESETS** steps through them), build FM-1 SID with them.
